@@ -88,6 +88,8 @@ flowchart TD
 - Strictly enforces tenant/user-ownership filters (`user_id = current_user`) before similarity search.
 - Grounds answers strictly in retrieved personal records with direct citations and links to library items.
 
+The new FastAPI Intelligence flow uses bounded, account-filtered lexical retrieval from verified and manually added library metadata and notes. It ranks matches before limiting candidates, rather than scanning a fixed recent window. Gemini is opt-in and only sees the bounded evidence for that request; the server checks each citation against the evidence set. No-Gemini mode returns extracts and metadata comparisons from the same records. This flow does not use vector similarity or search outside the library.
+
 ---
 
 ## 3. Modular Monolith Architecture
@@ -112,7 +114,7 @@ The codebase is organized into independent logical layers within a single reposi
 - **`BE/run.py`**: Unified single-command development runner that concurrently starts the FastAPI API server and background worker.
 - **`BE/app/eval/`**:
   - `dataset.json` & `runner.py`: Benchmark dataset and evaluation runner measuring precision, recall, F1, IoU, and latency.
-- **`migrations/`**: Chronological, reproducible, versioned SQL migration scripts (001 through 007) supporting PostgreSQL 15+, Supabase, and SQLite.
+- **`migrations/`**: Chronological, versioned SQL migrations for Supabase PostgreSQL. Local development SQLite tables are initialized and aligned by FastAPI on startup.
 
 ---
 
@@ -153,9 +155,9 @@ If a credential must be rotated due to suspected exposure or scheduled policy:
    - Update `DATABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `BE/.env`.
    - Restart backend API and worker processes.
    - Run `python BE/scripts/test_live_supabase_postgresql_rls.py` to verify connectivity and RLS policy integrity.
-3. **Supabase JWT Secret**:
-   - Update `SUPABASE_JWT_SECRET` in `BE/.env`.
-   - Verify JWT validation via `pytest BE/tests/test_audit_security_tenancy.py`.
+3. **Supabase Auth**:
+   - Update the project URL or publishable key when changing projects or rotating keys. FastAPI delegates interactive token verification to the configured Supabase Auth project.
+   - Verify anonymous denial, two-account isolation, and private media access on disposable Supabase before deploying.
 
 ### 5.3. Multi-Tenant Storage Protection & Path Traversal Guard
 Local media serving (`/api/v1/assets/media/{file_path:path}`) employs five sequential defense-in-depth layers:
@@ -177,3 +179,58 @@ To prevent split-brain worker executions in clustered environments:
 3. **Candidate Persistence Guard**: Before committing candidates or derivative crops, the worker queries `processing_jobs` filtering by `(id, status = 'processing', lease_token)`. If the lease was superseded, candidate insertion is aborted and rolled back.
 4. **Atomic Job Completion**: Status transitions to `needs_review` or `unidentified` are guarded by `ProcessingJob.lease_token == lease_token`. A stale worker cannot overwrite the state of an actively reassigned job.
 5. **Stale Job Recovery**: `recover_stale_jobs` resets abandoned jobs to `status = 'queued'`, increments `retry_count`, and clears `lease_token`, `claimed_by`, and `claimed_at`.
+## News and briefing ownership
+
+The protected `/news` page uses the FastAPI News API, not a parallel Next.js
+backend. Loading the page reads stored data only. A signed-in user explicitly
+refreshes a fixed publisher allowlist; the API sends no library content, search
+text, session token or account ID to the publisher. The publisher sees a
+normal HTTPS request from the backend.
+
+Feed transport reuses the public capture fetcher's verified DNS and IP
+pinning, TLS checks, deadline and byte limits, and adds an HTTPS host allowlist
+for every redirect. The RSS adapter rejects DTDs, validates canonical links,
+and drops markup, descriptions, article bodies and images. Topic and region
+describe the coverage of the source, not an inferred location or the user's
+location. No model, scheduler, credentials or unrestricted feed subscription
+is part of this module.
+
+The initial sources are [NASA News Releases](https://www.nasa.gov/rss-feeds/)
+(Space, Global) and [U.S. National Science Foundation](https://www.nsf.gov/rss)
+(Science, United States). Each article credits and links to its publisher.
+See [NASA usage guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/)
+and the [NSF digital policy](https://www.nsf.gov/policies/digital). The app does
+not copy media or article bodies, or imply publisher endorsement. NASA's
+advertised release feed can include other posts; only links under
+`www.nasa.gov/news-release/` qualify. The NSF adapter excludes podcasts and
+other links outside the written newsroom. These are two publisher sources,
+not general news coverage, and either can return no eligible headlines.
+
+Refreshing upserts each account's feed metadata by canonical URL and keeps
+the saved flag. The database controls the 15-minute per-account/source
+cooldown, and the API limits concurrent refreshes per process. A failed refresh
+updates source status without removing previously imported headlines. A
+briefing is a snapshot of up to five attributed headlines; later refreshes,
+article changes and cache cleanup do not rewrite it.
+
+## Scheduled work ownership
+
+Scheduled rules are account data, not process state. The FastAPI worker holds
+the only scheduler loop: every 30 seconds it reads enabled rules, computes the
+next due instant in the rule's IANA timezone, and claims that instant with a
+unique `(rule_id, scheduled_for)` row. The API can create, edit, pause and
+delete rules but never executes them inline, so a request can never trigger a
+scheduled consequence.
+
+A claim behaves like a lease. The claim row is committed before the action runs,
+so a second worker cannot take the same slot, and an interrupted run is
+recovered as `skipped` rather than replayed. Edits and resumes move the next run
+after the edit, missed slots are recorded as skipped, and only the latest due
+slot runs after downtime: the run history stays truthful and briefings are never
+generated in bulk. Actions are database-only (News briefing snapshots and topic
+alerts) and never call Gemini or a publisher; a rule only reads headline
+metadata that an explicit refresh already stored.
+
+Notifications are written inside the same transaction as the run result, so a
+succeeded run always has its notification or an explicit preference suppressing
+it. Preferences live in the existing profile document and expose no secrets.

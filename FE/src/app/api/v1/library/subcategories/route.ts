@@ -29,7 +29,8 @@ export async function GET(req: NextRequest) {
     if (missingColumnFromError(error)) {
       return NextResponse.json([]);
     }
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   const subcats = Array.from(

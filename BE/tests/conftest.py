@@ -6,7 +6,10 @@ from sqlalchemy.orm import sessionmaker
 
 # Ensure test environment
 os.environ["ENVIRONMENT"] = "development"
+os.environ["ENABLE_LOCAL_DEV_AUTH"] = "true"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["SUPABASE_URL"] = "https://placeholder.supabase.co"
+os.environ["SUPABASE_ANON_KEY"] = "placeholder-anon-key"
 
 from app.db.session import Base, get_db
 from app.main import app
@@ -45,6 +48,6 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as test_client:
         yield test_client
     app.dependency_overrides.clear()

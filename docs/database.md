@@ -65,6 +65,7 @@ State machine for asynchronous screenshot processing.
 - `source_asset_id` (UUID, FK $\rightarrow$ `source_assets.id` ON DELETE CASCADE)
 - `status` (VARCHAR(50) NOT NULL) — `queued`, `processing`, `awaiting_identification`, `completed`, `identified`, `needs_review`, `unidentified`, `failed`
 - `retry_count` (INTEGER DEFAULT 0)
+- `next_attempt_at` (TIMESTAMPTZ, nullable) — Earliest time the Python worker may claim an automatically requeued job. Migration 010 adds it.
 - `max_retries` (INTEGER DEFAULT 3)
 - `error_message` (TEXT)
 - `claimed_at` (TIMESTAMPTZ) — Timestamp when a background worker atomically claimed this job.
@@ -99,10 +100,14 @@ Canonical records in user's personal media catalog.
 - `external_id` (TEXT)
 - `provider_metadata` (JSONB DEFAULT '{}')
 - `user_rating` (NUMERIC(3, 1)) — Scale 0.0 to 10.0 or 1 to 5
+- `favorite`, `archived` (BOOLEAN NOT NULL DEFAULT false) — Private organization flags.
+- `tags`, `collections` (JSONB arrays of strings, default `[]`) — Item labels under the existing owner RLS policy. Filtered using exact values; each list is limited to 24 names.
 - `verification_status` (VARCHAR(50) NOT NULL DEFAULT 'verified') — `verified`, `manual_entry`, `auto_accepted`
 - `created_at` (TIMESTAMPTZ, default `NOW()`)
 - `updated_at` (TIMESTAMPTZ, default `NOW()`)
 - *Indexes*: `(user_id, content_type)`, `(user_id, subcategory)`, `(user_id, consumption_status)`, `(user_id, title)`.
+
+Migration `012_library_organization.sql` adds these organization fields without changing existing IDs, links or original files. SQLite applies its equivalent version at API or worker startup without replacing the existing library table.
 
 ### 3.5. `item_sources`
 Many-to-many junction linking `library_items` to `source_assets`.
@@ -372,7 +377,7 @@ ALTER TABLE library_items ADD CONSTRAINT library_items_content_type_check
 
 ---
 
-## 10. Migration 008: Auto-Confirm Users (`008_auto_confirm_users.sql`)
+## 10. Legacy migration 008: Auto-Confirm Users
 Disables mandatory email verification at the database level by auto-confirming any existing unconfirmed users and registering a `BEFORE INSERT` trigger on `auth.users`:
 ```sql
 -- 1. Auto-confirm existing unconfirmed users
@@ -399,7 +404,35 @@ CREATE TRIGGER on_auth_user_auto_confirm
   EXECUTE FUNCTION public.auto_confirm_new_user();
 ```
 > [!NOTE]
-> To permanently remove email confirmation from the hosted Supabase Auth service, navigate to **Supabase Dashboard > Authentication > Providers > Email** and turn OFF **Confirm email**.
+Migration 011 removes the trigger and function so new registrations follow the hosted Supabase Auth **Confirm email** setting. It does not modify the confirmation state of existing users. Fresh installations using the Python migration runner skip the obsolete migration 008.
 
 
 
+## News and Briefings (migration 013)
+
+| Table | Purpose |
+| --- | --- |
+| `news_articles` | One row per authenticated account and canonical article URL, with attribution, topic, region, published/last-seen timestamps and saved status. A successful source refresh prunes unsaved rows it has not seen for 90 days. |
+| `news_feed_status` | One row per account and configured source, with the refresh reservation and the most recent completed check, publication date and failure flag. |
+| `news_briefings` | The account's creation time, filters and a snapshot of one to five cited articles. No foreign key from a citation to the refreshable cache, so a historical briefing survives cache cleanup. |
+
+All three PostgreSQL tables have account foreign keys with cascading
+deletion and RLS enabled. They grant no direct read or write access to
+`anon` or `authenticated`; FastAPI verifies the session and scopes every
+operation to the current account. Existing tables are unchanged. SQLite adds
+the new ORM tables on startup and uses the same account-scoped API.
+
+## Automations and Notifications (migration 014)
+
+| Table | Purpose |
+| --- | --- |
+| `automation_rules` | One row per account-owned schedule: kind, JSON schedule, IANA timezone, JSON filters, enabled flag and timestamps. |
+| `automation_runs` | One row per rule and scheduled instant, unique so a slot runs once, with status, detail and start/finish times. Cascades from the rule. |
+| `notifications` | In-app notifications for briefings and topic alerts, with payload, created time and read time. |
+
+All three PostgreSQL tables have account foreign keys with cascading deletion
+and RLS enabled, with no direct grants to `anon` or `authenticated`.
+Notification preferences live in the existing `profiles.preferences` JSON
+document; no schema change was needed for settings. SQLite creates the new
+tables from the ORM at startup. Notification rows older than 90 days are pruned
+when a new notification is written.

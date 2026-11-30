@@ -1,6 +1,9 @@
 import io
 import pytest
 from unittest.mock import patch, AsyncMock
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 from PIL import Image
 from app.core.config import settings
 
@@ -50,6 +53,27 @@ def test_asset_upload_and_job_creation(client):
     assert job_data["source_asset_id"] == asset_id
 
 
+def test_owned_source_row_cannot_sign_or_download_another_users_file(client, db_session):
+    from app.models.entities import SourceAsset
+
+    response = client.post(
+        "/api/v1/assets/upload",
+        files={"files": ("fixture.png", generate_test_image(), "image/png")},
+    )
+    assert response.status_code == 202
+    asset_id = response.json()["assets"][0]["asset_id"]
+    asset = db_session.get(SourceAsset, asset_id)
+    asset.file_path = "screenshots/00000000-0000-4000-8000-000000000099/private.png"
+    db_session.commit()
+
+    with patch("app.api.v1.assets.get_storage_adapter") as storage:
+        assert client.get(f"/api/v1/assets/{asset_id}").json()["signed_url"] is None
+        assert client.get(f"/api/v1/assets/{asset_id}/url").status_code == 404
+        assert client.get(f"/api/v1/assets/{asset_id}/file").status_code == 404
+        storage.return_value.get_signed_url.assert_not_called()
+        storage.return_value.download_file.assert_not_called()
+
+
 def test_multiple_independent_uploads(client):
     img1 = generate_test_image(color="red")
     img2 = generate_test_image(color="green")
@@ -67,12 +91,115 @@ def test_multiple_independent_uploads(client):
     assert data["assets"][0]["job_id"] != data["assets"][1]["job_id"]
 
 
+def test_mixed_batch_preserves_good_files_and_reports_each_bad_file(client, monkeypatch):
+    monkeypatch.setattr("app.api.v1.assets.MAX_FILE_SIZE", 1024)
+    files = [
+        ("files", ("first.png", generate_test_image(20, 30, "pink"), "image/png")),
+        ("files", ("corrupt.png", b"not an image", "image/png")),
+        ("files", ("oversized.png", b"X" * 1025, "image/png")),
+        ("files", ("last.png", generate_test_image(20, 30, "cyan"), "image/png")),
+    ]
+    response = client.post("/api/v1/assets/upload", files=files)
+
+    assert response.status_code == 202
+    result = response.json()
+    assert result["total_count"] == 2
+    assert [asset["file_name"] for asset in result["assets"]] == ["first.png", "last.png"]
+    assert [error["file_name"] for error in result["errors"]] == ["corrupt.png", "oversized.png"]
+    assert "not a valid or readable image" in result["errors"][0]["error"]
+    assert "exceeds maximum allowed size" in result["errors"][1]["error"]
+    for asset in result["assets"]:
+        job = client.get(f"/api/v1/jobs/{asset['job_id']}")
+        assert job.status_code == 200
+        assert job.json()["source_asset_id"] == asset["asset_id"]
+
+
+@pytest.mark.parametrize("failure", ["storage", "commit"])
+def test_upload_recovers_after_storage_or_database_failure(client, failure, monkeypatch):
+    from app.adapters.storage.local import LocalStorageAdapter
+    from app.db.session import Base, get_db
+
+    calls = 0
+    storage = LocalStorageAdapter()
+    real_upload = storage.upload_file
+
+    def fail_second():
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("private failure details")
+
+    async def upload_file(path, data, mime_type):
+        if failure == "storage":
+            fail_second()
+        return await real_upload(path, data, mime_type)
+
+    files = [
+        ("files", ("first.png", generate_test_image(color="white"), "image/png")),
+        ("files", ("failed.png", generate_test_image(color="grey"), "image/png")),
+        ("files", ("saved.png", generate_test_image(color="yellow"), "image/png")),
+    ]
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            real_commit = db.commit
+
+            def commit():
+                if failure == "commit":
+                    fail_second()
+                real_commit()
+
+            def override_get_db():
+                yield db
+
+            monkeypatch.setitem(client.app.dependency_overrides, get_db, override_get_db)
+            with (
+                patch("app.api.v1.assets.get_storage_adapter", return_value=storage),
+                patch.object(storage, "upload_file", new=upload_file),
+                patch.object(db, "commit", side_effect=commit),
+            ):
+                response = client.post("/api/v1/assets/upload", files=files)
+
+            assert response.status_code == 202
+            result = response.json()
+            assert [error["file_name"] for error in result["errors"]] == ["failed.png"]
+            assert "private failure details" not in response.text
+            assert [asset["file_name"] for asset in result["assets"]] == ["first.png", "saved.png"]
+            for asset in result["assets"]:
+                assert client.get(f"/api/v1/jobs/{asset['job_id']}").status_code == 200
+    finally:
+        engine.dispose()
+
+
+def test_batch_idempotency_replays_each_file(client):
+    files = [
+        ("files", ("one.png", generate_test_image(color="magenta"), "image/png")),
+        ("files", ("bad.png", b"bad data", "image/png")),
+        ("files", ("two.png", generate_test_image(color="navy"), "image/png")),
+    ]
+    headers = {"Idempotency-Key": "batch-retry"}
+    first = client.post("/api/v1/assets/upload?force_reupload=true", files=files, headers=headers)
+    retry = client.post("/api/v1/assets/upload?force_reupload=true", files=files, headers=headers)
+
+    assert first.status_code == retry.status_code == 202
+    assert retry.json()["errors"] == first.json()["errors"]
+    assert [asset["asset_id"] for asset in retry.json()["assets"]] == [
+        asset["asset_id"] for asset in first.json()["assets"]
+    ]
+    assert len(retry.json()["assets"]) == 2
+    assert all(asset["is_duplicate"] for asset in retry.json()["assets"])
+
+
 def test_invalid_image_bytes(client):
     corrupted_data = b"This is not a real image stream"
     files = [("files", ("corrupt.png", io.BytesIO(corrupted_data), "image/png"))]
     res = client.post("/api/v1/assets/upload", files=files)
     assert res.status_code == 400
     assert "not a valid or readable image" in res.text
+    assert res.json()["assets"] == []
+    assert res.json()["total_count"] == 0
+    assert res.json()["errors"][0]["file_name"] == "corrupt.png"
 
 
 def test_oversized_image(client):
@@ -167,8 +294,8 @@ def test_source_assets_list_search_and_pagination(client):
 
 
 def test_cross_user_source_asset_isolation(client):
-    user_a_id = "user-a-1111-1111"
-    user_b_id = "user-b-2222-2222"
+    user_a_id = "00000000-0000-0000-0000-000000000101"
+    user_b_id = "00000000-0000-0000-0000-000000000102"
 
     img = generate_test_image()
     # User A uploads

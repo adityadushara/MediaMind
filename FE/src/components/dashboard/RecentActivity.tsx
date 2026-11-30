@@ -1,197 +1,133 @@
 import React from "react";
 import Link from "next/link";
 import {
+  ArrowUpRight,
   BookOpen,
+  ExternalLink,
   Film,
+  GraduationCap,
+  Mail,
+  Newspaper,
+  Plus,
+  Podcast,
+  Search,
   Tv,
   Video,
-  Podcast,
-  GraduationCap,
-  Newspaper,
-  Mail,
-  Star,
-  ArrowRight,
-  PlusCircle,
-  ExternalLink,
 } from "lucide-react";
-import { LibraryItem, ContentType } from "@/types";
+import type { ConsumptionStatus, ContentType, LibraryItem } from "@/types";
 
 interface RecentActivityProps {
   items: LibraryItem[];
   onOpenUpload: () => void;
-  /** Active header search term, if any. Changes the empty state copy. */
   searchTerm?: string;
 }
 
+const contentTypes = {
+  book: { icon: BookOpen, label: "Book", tone: "bg-[#eeecff] text-[#5344dc]" },
+  documentary: { icon: Film, label: "Documentary", tone: "bg-teal-50 text-teal-700" },
+  movie: { icon: Film, label: "Movie", tone: "bg-violet-50 text-violet-700" },
+  tv_show: { icon: Tv, label: "TV show", tone: "bg-blue-50 text-blue-700" },
+  youtube_video: { icon: Video, label: "YouTube", tone: "bg-rose-50 text-rose-700" },
+  podcast: { icon: Podcast, label: "Podcast", tone: "bg-sky-50 text-sky-700" },
+  course: { icon: GraduationCap, label: "Course", tone: "bg-emerald-50 text-emerald-700" },
+  article: { icon: Newspaper, label: "Article", tone: "bg-stone-100 text-stone-700" },
+  newsletter: { icon: Mail, label: "Newsletter", tone: "bg-sky-50 text-sky-700" },
+  other: { icon: BookOpen, label: "Media", tone: "bg-stone-100 text-stone-700" },
+} satisfies Record<ContentType, { icon: typeof BookOpen; label: string; tone: string }>;
+
+const consumptionStates: Record<ConsumptionStatus, { label: string; tone: string }> = {
+  want_to_consume: { label: "Up next", tone: "bg-stone-100 text-stone-700" },
+  consuming: { label: "In progress", tone: "bg-blue-50 text-blue-700" },
+  completed: { label: "Finished", tone: "bg-emerald-50 text-emerald-700" },
+  on_hold: { label: "On hold", tone: "bg-stone-100 text-stone-700" },
+  dropped: { label: "Dropped", tone: "bg-stone-100 text-stone-700" },
+};
+
 export function RecentActivity({ items, onOpenUpload, searchTerm }: RecentActivityProps) {
-  const getContentTypeBadge = (type: ContentType) => {
-    switch (type) {
-      case "book":
-        return {
-          icon: <BookOpen className="h-3.5 w-3.5 text-amber-800" />,
-          label: "Book",
-          bg: "bg-amber-100 text-amber-900 border-amber-200",
-        };
-      case "youtube_video":
-        return {
-          icon: <Video className="h-3.5 w-3.5 text-red-700" />,
-          label: "YouTube",
-          bg: "bg-red-100 text-red-800 border-red-200",
-        };
-      case "movie":
-        return {
-          icon: <Film className="h-3.5 w-3.5 text-purple-700" />,
-          label: "Movie",
-          bg: "bg-purple-100 text-purple-800 border-purple-200",
-        };
-      case "tv_show":
-        return {
-          icon: <Tv className="h-3.5 w-3.5 text-blue-700" />,
-          label: "TV Show",
-          bg: "bg-blue-100 text-blue-800 border-blue-200",
-        };
-      case "course":
-        return {
-          icon: <GraduationCap className="h-3.5 w-3.5 text-emerald-800" />,
-          label: "Course",
-          bg: "bg-emerald-100 text-emerald-900 border-emerald-200",
-        };
-      case "podcast":
-        return {
-          icon: <Podcast className="h-3.5 w-3.5 text-orange-800" />,
-          label: "Podcast",
-          bg: "bg-orange-100 text-orange-900 border-orange-200",
-        };
-      case "article":
-        return {
-          icon: <Newspaper className="h-3.5 w-3.5 text-orange-700" />,
-          label: "Substack / Article",
-          bg: "bg-orange-100 text-orange-900 border-orange-200",
-        };
-      case "newsletter":
-        return {
-          icon: <Mail className="h-3.5 w-3.5 text-sky-700" />,
-          label: "Newsletter",
-          bg: "bg-sky-100 text-sky-900 border-sky-200",
-        };
-      default:
-        return {
-          icon: <BookOpen className="h-3.5 w-3.5 text-stone-700" />,
-          label: "Media",
-          bg: "bg-stone-100 text-stone-800 border-stone-200",
-        };
-    }
-  };
+  const EmptyIcon = searchTerm ? Search : BookOpen;
 
   return (
-    <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
-      <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+    <section aria-labelledby="recent-activity-title">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div>
-          <h3 className="text-lg font-bold text-stone-900">Recently Added to Library</h3>
-          <p className="text-xs font-medium text-stone-500">
-            Books, YouTube videos, and movies ready with direct links.
-          </p>
+          <h2 id="recent-activity-title" className="text-lg font-semibold tracking-tight">Recent additions</h2>
+          <p className="mt-0.5 text-sm text-stone-600">The latest items saved to your library.</p>
         </div>
         <Link
           href="/library"
-          className="flex items-center gap-1.5 text-xs font-bold text-amber-700 hover:text-amber-800 transition-colors"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-sm font-semibold text-[#4939bd] transition-colors hover:border-[#ded9fa] hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
         >
-          <span>View All in Library</span>
-          <ArrowRight className="h-3.5 w-3.5" />
+          View library
+          <ArrowUpRight aria-hidden="true" className="size-4" />
         </Link>
       </div>
 
       {items.length === 0 ? (
-        <div className="py-12 border-2 border-dashed border-stone-200 rounded-2xl flex flex-col items-center justify-center text-center space-y-3 bg-[#FAF8F5]">
-          <div className="p-3 rounded-full bg-amber-100 text-amber-700">
-            <BookOpen className="h-6 w-6" />
-          </div>
-          {searchTerm ? (
-            <div>
-              <p className="text-sm font-bold text-stone-900">No matches on this page</p>
-              <p className="text-xs font-medium text-stone-500 max-w-sm mt-0.5">
-                Nothing recent matches &ldquo;{searchTerm}&rdquo;. Search the full library from
-                there, or clear the search field.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div>
-                <p className="text-sm font-bold text-stone-900">Your library is currently empty</p>
-                <p className="text-xs font-medium text-stone-500 max-w-sm mt-0.5">
-                  Upload a screenshot of any book cover, YouTube video, or movie poster to get started.
-                </p>
-              </div>
-              <button
-                onClick={onOpenUpload}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm"
-              >
-                <PlusCircle className="h-4 w-4" />
-                <span>Add First Screenshot</span>
-              </button>
-            </>
+        <div className="flex flex-col items-center rounded-xl border border-dashed border-stone-300 bg-white px-5 py-8 text-center sm:py-10">
+          <span className="grid size-11 place-items-center rounded-xl bg-[#eeecff] text-[#5344dc]">
+            <EmptyIcon aria-hidden="true" className="size-5" />
+          </span>
+          <h3 className="mt-3 text-base font-semibold">
+            {searchTerm ? "No recent matches" : "Start with a screenshot"}
+          </h3>
+          <p role={searchTerm ? "status" : undefined} className="mt-1 max-w-sm text-sm wrap-anywhere text-stone-600">
+            {searchTerm
+              ? <>Nothing recent matches &ldquo;{searchTerm}&rdquo;. Try searching the full library or clearing the search field.</>
+              : "Save a book cover, a video you want to watch, or a film someone recommended."}
+          </p>
+          {!searchTerm && (
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-[#ded9fa] bg-[#f5f3ff] px-3 text-sm font-semibold text-[#4939bd] transition-colors hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
+            >
+              <Plus aria-hidden="true" className="size-4" />
+              Add First Screenshot
+            </button>
           )}
         </div>
       ) : (
-        <div className="divide-y divide-stone-100">
+        <ul className="divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
           {items.map((item) => {
-            const badge = getContentTypeBadge(item.content_type);
-            return (
-              <div
-                key={item.id}
-                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-50/80 rounded-xl px-2.5 transition-colors"
-              >
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className={`p-2.5 rounded-xl border shrink-0 ${badge.bg}`}>
-                    {badge.icon}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Link
-                        href="/library"
-                        className="font-bold text-sm text-stone-900 hover:text-amber-700 transition-colors truncate"
-                      >
-                        {item.title}
-                      </Link>
-                      {item.subcategory && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 border border-stone-200">
-                          {item.subcategory}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs font-medium text-stone-500 truncate mt-0.5">
-                      {item.creator || "Unknown creator"}
-                      {item.release_year ? ` • ${item.release_year}` : ""}
-                    </p>
-                  </div>
-                </div>
+            const { icon: Icon, label, tone } = contentTypes[item.content_type] ?? contentTypes.other;
+            const status = consumptionStates[item.consumption_status] ?? consumptionStates.want_to_consume;
 
-                <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
+            return (
+              <li key={item.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-4 py-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                <span className={`grid size-10 self-start place-items-center rounded-lg sm:self-center ${tone}`}>
+                  <Icon aria-hidden="true" className="size-[18px]" />
+                </span>
+                <div className="min-w-0">
+                  <Link
+                    href={`/library/${encodeURIComponent(item.id)}`}
+                    className="block w-fit max-w-full truncate rounded-sm text-sm font-semibold hover:text-[#4939bd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
+                  >
+                    {item.title}
+                  </Link>
+                  <p className="mt-0.5 truncate text-xs text-stone-600">
+                    {[label, item.subcategory, item.creator || "Unknown creator", item.release_year].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <div className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:col-start-3 sm:justify-end">
+                  <span className={`rounded-md px-2 py-1 text-[11px] font-semibold ${status.tone}`}>{status.label}</span>
                   {item.direct_url && (
                     <a
                       href={item.direct_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-colors shadow-sm"
+                      aria-label={`Open link for ${item.title} (opens in a new tab)`}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-semibold text-[#4939bd] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
                     >
-                      <span>Open Link</span>
-                      <ExternalLink className="h-3 w-3" />
+                      Open link
+                      <ExternalLink aria-hidden="true" className="size-3" />
                     </a>
                   )}
-
-                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-                    {item.consumption_status === "completed"
-                      ? "Finished"
-                      : item.consumption_status === "consuming"
-                      ? "Reading/Watching"
-                      : "Want to Study"}
-                  </span>
                 </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
-    </div>
+    </section>
   );
 }

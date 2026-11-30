@@ -27,6 +27,7 @@ interface JobRow {
   id: string;
   source_asset_id?: string | null;
   status?: string | null;
+  created_at?: string | null;
   updated_at?: string | null;
   error_message?: string | null;
   retry_count?: number | null;
@@ -57,7 +58,8 @@ export async function GET(req: NextRequest) {
 
   const { data: jobs, error } = await query;
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   const now = Date.now();
@@ -66,9 +68,13 @@ export async function GET(req: NextRequest) {
 
   const stale = rows.filter(
     (job) =>
-      job.status === "processing" &&
-      job.updated_at &&
-      now - new Date(job.updated_at).getTime() > STALE_PROCESSING_MS
+      ((job.status === "processing" &&
+        job.updated_at &&
+        now - new Date(job.updated_at).getTime() > STALE_PROCESSING_MS) ||
+        (job.status === "queued" &&
+          job.created_at &&
+          now - new Date(job.created_at).getTime() > STALE_PROCESSING_MS)) &&
+      Boolean(job.updated_at || job.created_at)
   );
 
   if (stale.length > 0) {
@@ -116,13 +122,16 @@ export async function GET(req: NextRequest) {
     (job) =>
       job.status === "failed" &&
       RETRYABLE_FAILURE_PATTERN.test(job.error_message || "") &&
-      (job.retry_count || 0) < (job.max_retries || 3)
+      (job.retry_count ?? 0) < (job.max_retries ?? 3) &&
+      job.updated_at &&
+      now - Date.parse(job.updated_at) >= Math.min(5000 * 2 ** Math.min(job.retry_count ?? 0, 6), 300000)
   );
 
+  const retried = new Set<string>();
   if (retryable.length > 0) {
     await Promise.all(
-      retryable.map((job) =>
-        db
+      retryable.map(async (job) => {
+        const { data: queued } = await db
           .from("processing_jobs")
           .update({
             status: "queued",
@@ -132,28 +141,32 @@ export async function GET(req: NextRequest) {
           })
           .eq("id", job.id)
           .eq("user_id", user.id)
-      )
+          .eq("status", "failed")
+          .eq("retry_count", job.retry_count ?? 0)
+          .select("id")
+          .maybeSingle();
+        if (queued) retried.add(queued.id);
+      })
     );
 
     after(async () => {
-      for (const job of retryable) {
+      for (const id of retried) {
         try {
-          await processJob(job.id, user.token);
+          await processJob(id, user.token);
         } catch (err) {
-          console.error(`Auto-retry error for job ${job.id}:`, err);
+          console.error(`Auto-retry error for job ${id}:`, err);
         }
       }
     });
   }
 
   const staleIds = new Set(stale.map((job) => job.id));
-  const retryIds = new Set(retryable.map((job) => job.id));
   const normalized = rows.map((job) => {
     if (staleIds.has(job.id)) {
       return { ...job, status: "failed", error_message: STALE_MESSAGE };
     }
-    if (retryIds.has(job.id)) {
-      return { ...job, status: "queued", error_message: null };
+    if (retried.has(job.id)) {
+      return { ...job, status: "queued", error_message: null, retry_count: (job.retry_count ?? 0) + 1 };
     }
     return job;
   });

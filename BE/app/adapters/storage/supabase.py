@@ -44,8 +44,8 @@ class SupabaseStorageAdapter(BaseStorageAdapter):
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(url, content=data, headers=headers)
             if resp.status_code not in (200, 201):
-                logger.error(f"Supabase upload failed [{resp.status_code}]: {resp.text}")
-                raise RuntimeError(f"Storage upload failed: {resp.text}")
+                logger.error("Supabase upload failed [%s]", resp.status_code)
+                raise RuntimeError(f"Storage upload failed with status {resp.status_code}")
         return logical_path
 
     async def download_file(self, file_path: str) -> bytes:
@@ -54,8 +54,8 @@ class SupabaseStorageAdapter(BaseStorageAdapter):
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(url, headers=self.headers)
             if resp.status_code != 200:
-                logger.error(f"Supabase download failed [{resp.status_code}]: {resp.text}")
-                raise RuntimeError(f"Storage download failed: {resp.text}")
+                logger.error("Supabase download failed [%s]", resp.status_code)
+                raise RuntimeError(f"Storage download failed with status {resp.status_code}")
             return resp.content
 
     async def get_signed_url(self, file_path: str, expires_in_seconds: int = 900) -> str:
@@ -67,12 +67,23 @@ class SupabaseStorageAdapter(BaseStorageAdapter):
                 data = resp.json()
                 signed_path = data.get("signedURL")
                 return f"{self.base_url}/storage/v1{signed_path}"
-            logger.warning(f"Failed to generate Supabase signed URL: {resp.text}")
-            return f"{self.base_url}/storage/v1/object/public/{self.bucket}/{clean_path}"
+            logger.warning("Supabase signed URL request failed [%s]", resp.status_code)
+            raise RuntimeError(f"Storage signing failed with status {resp.status_code}")
 
-    async def delete_file(self, file_path: str) -> bool:
+    async def delete_file(self, file_path: str, *, missing_ok: bool = False) -> bool:
         clean_path = self._object_key(file_path)
-        url = f"{self.base_url}/storage/v1/object/{self.bucket}/{clean_path}"
+        url = f"{self.base_url}/storage/v1/object/{self.bucket}"
         async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.delete(url, headers=self.headers)
+            if missing_ok:
+                resp = await client.request("DELETE", url, headers=self.headers, json={"prefixes": [clean_path]})
+                if resp.status_code != 200:
+                    return False
+                deleted = resp.json()
+                if not isinstance(deleted, list):
+                    return False
+                if deleted:
+                    return True
+                bucket = await client.get(f"{self.base_url}/storage/v1/bucket/{self.bucket}", headers=self.headers)
+                return bucket.status_code == 200
+            resp = await client.delete(f"{url}/{clean_path}", headers=self.headers)
             return resp.status_code in (200, 204)

@@ -4,8 +4,12 @@ import hmac
 import json
 import time
 import pytest
+import httpx
+from fastapi.testclient import TestClient
 from app.core.config import settings
+from app.core import security
 from app.core.security import decode_jwt_token
+from app.main import app
 
 
 def create_signed_token(payload: dict, secret: str) -> str:
@@ -89,3 +93,44 @@ def test_database_url_normalizes_postgres_scheme():
     from app.core.config import Settings
     s = Settings(DATABASE_URL="postgres://user:pass@host:5432/dbname")
     assert s.DATABASE_URL == "postgresql://user:pass@host:5432/dbname"
+
+
+def test_local_identity_requires_opt_in_and_loopback(client, monkeypatch):
+    monkeypatch.setattr(settings, "ENABLE_LOCAL_DEV_AUTH", False)
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+    monkeypatch.setattr(settings, "ENABLE_LOCAL_DEV_AUTH", True)
+    with TestClient(app, client=("192.0.2.10", 50000)) as remote:
+        assert remote.get("/api/v1/auth/me").status_code == 401
+    assert client.get("/api/v1/auth/me", headers={"Authorization": "Basic fixture"}).status_code == 401
+    assert client.get("/api/v1/auth/me", params={"token": "fixture"}).status_code == 401
+
+
+def test_supabase_auth_controls_identity_in_every_environment(client, monkeypatch):
+    owner = "11111111-2222-3333-4444-555555555555"
+    monkeypatch.setattr(settings, "SUPABASE_URL", "https://auth.example.test")
+    monkeypatch.setattr(settings, "SUPABASE_ANON_KEY", "fixture-publishable-key")
+    async_client = httpx.AsyncClient
+    calls = []
+
+    def verify(request):
+        calls.append(request.headers["Authorization"])
+        assert request.url == "https://auth.example.test/auth/v1/user"
+        assert request.headers["apikey"] == "fixture-publishable-key"
+        if calls[-1] == "Bearer denied":
+            return httpx.Response(401)
+        if calls[-1] == "Bearer unavailable":
+            return httpx.Response(503)
+        return httpx.Response(200, json={"id": owner, "role": "authenticated"})
+
+    monkeypatch.setattr(security.httpx, "AsyncClient", lambda **kwargs: async_client(
+        transport=httpx.MockTransport(verify), **kwargs
+    ))
+    for environment in ("development", "production"):
+        monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+        assert client.get("/api/v1/auth/me", headers={"X-Dev-User-Id": owner}).status_code == 401
+        accepted = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer fixture"})
+        assert accepted.status_code == 200
+        assert accepted.json()["id"] == owner
+        assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer denied"}).status_code == 401
+        assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer unavailable"}).status_code == 503

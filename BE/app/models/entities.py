@@ -10,11 +10,17 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     JSON,
+    Boolean,
+    false,
+    text,
     UniqueConstraint,
     Index
 )
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
 from app.db.session import Base
+
+uuid_string = String(36).with_variant(UUID(as_uuid=False), "postgresql")
 
 
 def generate_uuid():
@@ -28,7 +34,7 @@ def utc_now():
 class Profile(Base):
     __tablename__ = "profiles"
 
-    id = Column(String(36), primary_key=True)  # References auth.users(id)
+    id = Column(uuid_string, primary_key=True)  # References auth.users(id)
     display_name = Column(Text, nullable=True)
     avatar_url = Column(Text, nullable=True)
     preferences = Column(JSON, default=dict, nullable=False)
@@ -39,8 +45,8 @@ class Profile(Base):
 class SourceAsset(Base):
     __tablename__ = "source_assets"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    user_id = Column(String(36), nullable=False, index=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    user_id = Column(uuid_string, nullable=False, index=True)
     file_path = Column(Text, nullable=False)
     file_name = Column(Text, nullable=False)
     file_size_bytes = Column(BigInteger, nullable=False)
@@ -61,9 +67,9 @@ class SourceAsset(Base):
 class ProcessingJob(Base):
     __tablename__ = "processing_jobs"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    user_id = Column(String(36), nullable=False, index=True)
-    source_asset_id = Column(String(36), ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    user_id = Column(uuid_string, nullable=False, index=True)
+    source_asset_id = Column(uuid_string, ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False)
     status = Column(String(50), default="queued", nullable=False, index=True)
     retry_count = Column(Integer, default=0, nullable=False)
     max_retries = Column(Integer, default=3, nullable=False)
@@ -75,6 +81,7 @@ class ProcessingJob(Base):
     claimed_at = Column(DateTime, nullable=True)
     claimed_by = Column(String(100), nullable=True)
     lease_token = Column(String(36), nullable=True)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -86,8 +93,8 @@ class ProcessingJob(Base):
 class LibraryItem(Base):
     __tablename__ = "library_items"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    user_id = Column(String(36), nullable=False, index=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    user_id = Column(uuid_string, nullable=False, index=True)
     title = Column(Text, nullable=False, index=True)
     creator = Column(Text, nullable=True)
     content_type = Column(String(50), nullable=False, index=True)  # book, movie, etc.
@@ -102,6 +109,10 @@ class LibraryItem(Base):
     provider_metadata = Column(JSON, default=dict, nullable=False)
     user_rating = Column(Numeric(3, 1), nullable=True)
     verification_status = Column(String(50), default="verified", nullable=False)
+    favorite = Column(Boolean, default=False, server_default=false(), nullable=False)
+    archived = Column(Boolean, default=False, server_default=false(), nullable=False)
+    tags = Column(JSON().with_variant(JSONB(), "postgresql"), default=list, server_default=text("'[]'"), nullable=False)
+    collections = Column(JSON().with_variant(JSONB(), "postgresql"), default=list, server_default=text("'[]'"), nullable=False)
     original_title = Column(Text, nullable=True)
     isbn = Column(String(20), nullable=True, index=True)
     genre = Column(String(100), nullable=True, index=True)
@@ -126,9 +137,9 @@ class LibraryItem(Base):
 class ItemSource(Base):
     __tablename__ = "item_sources"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    library_item_id = Column(String(36), ForeignKey("library_items.id", ondelete="CASCADE"), nullable=False)
-    source_asset_id = Column(String(36), ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    library_item_id = Column(uuid_string, ForeignKey("library_items.id", ondelete="CASCADE"), nullable=False)
+    source_asset_id = Column(uuid_string, ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False)
     crop_coordinates = Column(JSON, nullable=True)
     detection_confidence = Column(Numeric(4, 3), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
@@ -144,10 +155,10 @@ class ItemSource(Base):
 class ProcessingRun(Base):
     __tablename__ = "processing_runs"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    job_id = Column(String(36), ForeignKey("processing_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(String(36), nullable=False, index=True)
-    source_asset_id = Column(String(36), ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    job_id = Column(uuid_string, ForeignKey("processing_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(uuid_string, nullable=False, index=True)
+    source_asset_id = Column(uuid_string, ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False, index=True)
     prompt_identifier = Column(String(100), default="gemini_multimodal_extraction", nullable=False)
     prompt_version = Column(String(50), default="v1.0.0", nullable=False)
     ai_model_name = Column(String(100), nullable=False)
@@ -173,10 +184,10 @@ class ProcessingRun(Base):
 class ImageDerivative(Base):
     __tablename__ = "image_derivatives"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    user_id = Column(String(36), nullable=False, index=True)
-    source_asset_id = Column(String(36), ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False, index=True)
-    run_id = Column(String(36), ForeignKey("processing_runs.id", ondelete="CASCADE"), nullable=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    user_id = Column(uuid_string, nullable=False, index=True)
+    source_asset_id = Column(uuid_string, ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False, index=True)
+    run_id = Column(uuid_string, ForeignKey("processing_runs.id", ondelete="CASCADE"), nullable=True)
     derivative_type = Column(String(50), nullable=False)  # preprocessed, region_crop, thumbnail
     storage_path = Column(Text, nullable=False)
     file_name = Column(Text, nullable=False)
@@ -196,12 +207,12 @@ class ImageDerivative(Base):
 class IdentificationCandidate(Base):
     __tablename__ = "identification_candidates"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    job_id = Column(String(36), ForeignKey("processing_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
-    source_asset_id = Column(String(36), ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False)
-    user_id = Column(String(36), nullable=False, index=True)
-    run_id = Column(String(36), ForeignKey("processing_runs.id", ondelete="CASCADE"), nullable=True)
-    derivative_id = Column(String(36), ForeignKey("image_derivatives.id", ondelete="SET NULL"), nullable=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    job_id = Column(uuid_string, ForeignKey("processing_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_asset_id = Column(uuid_string, ForeignKey("source_assets.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(uuid_string, nullable=False, index=True)
+    run_id = Column(uuid_string, ForeignKey("processing_runs.id", ondelete="CASCADE"), nullable=True)
+    derivative_id = Column(uuid_string, ForeignKey("image_derivatives.id", ondelete="SET NULL"), nullable=True)
 
     suggested_title = Column(Text, nullable=False)
     suggested_creator = Column(Text, nullable=True)
@@ -222,7 +233,7 @@ class IdentificationCandidate(Base):
 
     review_status = Column(String(50), default="needs_review", nullable=False, index=True)  # needs_review, unidentified, accepted, rejected
     resolution_status = Column(String(50), default="pending", nullable=False, index=True)
-    resolved_library_item_id = Column(String(36), ForeignKey("library_items.id", ondelete="SET NULL"), nullable=True)
+    resolved_library_item_id = Column(uuid_string, ForeignKey("library_items.id", ondelete="SET NULL"), nullable=True)
 
     prompt_version = Column(String(50), nullable=True)
     ai_model_name = Column(String(100), nullable=True)
@@ -240,9 +251,9 @@ class IdentificationCandidate(Base):
 class ItemProgress(Base):
     __tablename__ = "item_progress"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    library_item_id = Column(String(36), ForeignKey("library_items.id", ondelete="CASCADE"), unique=True, nullable=False)
-    user_id = Column(String(36), nullable=False, index=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    library_item_id = Column(uuid_string, ForeignKey("library_items.id", ondelete="CASCADE"), unique=True, nullable=False)
+    user_id = Column(uuid_string, nullable=False, index=True)
     current_progress = Column(Numeric(8, 2), default=0.0, nullable=False)
     total_progress = Column(Numeric(8, 2), nullable=True)
     progress_unit = Column(String(30), default="percentage", nullable=False)
@@ -254,9 +265,9 @@ class ItemProgress(Base):
 class ItemNote(Base):
     __tablename__ = "item_notes"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    library_item_id = Column(String(36), ForeignKey("library_items.id", ondelete="CASCADE"), nullable=False)
-    user_id = Column(String(36), nullable=False, index=True)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
+    library_item_id = Column(uuid_string, ForeignKey("library_items.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(uuid_string, nullable=False, index=True)
     content = Column(Text, nullable=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
@@ -267,7 +278,7 @@ class ItemNote(Base):
 class EvaluationRun(Base):
     __tablename__ = "evaluation_runs"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
+    id = Column(uuid_string, primary_key=True, default=generate_uuid)
     benchmark_suite = Column(String(100), nullable=False)
     model_name = Column(String(100), nullable=False)
     prompt_version = Column(String(50), nullable=False)

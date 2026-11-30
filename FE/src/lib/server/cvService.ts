@@ -1,6 +1,10 @@
 import sharp from "sharp";
 import crypto from "crypto";
 
+/** Roughly 89 MP, matching the backend Pillow limit. */
+const MAX_INPUT_PIXELS = 89_000_000;
+
+
 export interface BoundingBoxNorm {
   x_min: number;
   y_min: number;
@@ -83,17 +87,22 @@ export class CVService {
   static async loadAndOrientImage(
     buffer: Buffer
   ): Promise<{ orientedBuffer: Buffer; metadata: ImageMetadata }> {
-    const rawSharp = sharp(buffer);
+    const rawSharp = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS });
     const rawMeta = await rawSharp.metadata();
 
     const rawWidth = rawMeta.width || 0;
     const rawHeight = rawMeta.height || 0;
     const rawFormat = (rawMeta.format || "jpeg").toUpperCase();
 
+    // Reject oversized dimensions before decoding into memory
+    if (rawWidth * rawHeight > MAX_INPUT_PIXELS) {
+      throw new Error("Image dimensions exceed the supported limit");
+    }
+
     // Auto-rotate according to EXIF orientation and normalize to JPEG
-    const pipeline = sharp(buffer).rotate();
+    const pipeline = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
     const orientedBuffer = await pipeline.toBuffer();
-    const orientedMeta = await sharp(orientedBuffer).metadata();
+    const orientedMeta = await sharp(orientedBuffer, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
 
     const orientedWidth = orientedMeta.width || rawWidth;
     const orientedHeight = orientedMeta.height || rawHeight;

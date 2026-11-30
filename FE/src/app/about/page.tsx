@@ -1,25 +1,27 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { QuickUploadModal } from "@/components/dashboard/QuickUploadModal";
 import { AskLibraryModal } from "@/components/dashboard/AskLibraryModal";
-import { HealthStatus } from "@/types";
-import {
-  BookMarked,
-  Sparkles,
-  Camera,
-  Layers,
-  Search,
-  Lock,
-  ExternalLink,
-  ShieldCheck,
-  CheckCircle2,
-  Cpu,
-  Database,
-} from "lucide-react";
+import { BookOpen, Camera, Check, ScanLine, Search, ShieldCheck } from "lucide-react";
+
+const pillars = [
+  { icon: Camera, title: "Save an original", text: "Drop in a single screenshot or a batch. Image processing prepares copies for analysis without changing the originals." },
+  { icon: ScanLine, title: "Find the right match", text: "Multimodal AI reads visual clues and looks up possible matches. If it’s uncertain, you can check the source and confirm or correct the result." },
+  { icon: Search, title: "Ask your library", text: "Find what you saved in your own words. Ask Library grounds its replies in items from your collection and points back to those sources." },
+];
+
+const safeguards = [
+  { title: "Original evidence", text: "Private storage keeps the source screenshot separate from any crop, edit, or library entry." },
+  { title: "Account boundaries", text: "Row-level security helps keep private screenshots, library entries, and notes scoped to their owner." },
+  { title: "Fewer duplicates", text: "Multiple screenshots can point to the same library entry without losing the original evidence." },
+  { title: "Measured performance", text: "MediaMind records processing and retrieval timings. Actual response times depend on model and provider load." },
+];
+
+const stack = ["Next.js", "TypeScript", "Tailwind CSS", "FastAPI", "Google Gemini", "OpenCV", "Pillow", "Supabase Postgres", "pgvector"];
 
 export default function AboutPage() {
   const router = useRouter();
@@ -33,10 +35,9 @@ export default function AboutPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF9F5] text-stone-900 flex">
+    <div className="flex min-h-screen bg-[#f6f7fb] text-[#181b31]">
       <Sidebar />
-
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
         <Header
           onOpenUpload={() => setIsUploadOpen(true)}
           onOpenAskAI={() => setIsAskAIOpen(true)}
@@ -44,121 +45,69 @@ export default function AboutPage() {
           onSearchChange={setSearchQuery}
           onSearchSubmit={openLibrarySearch}
         />
-
-        <main className="flex-1 p-4 sm:p-6 md:p-10 max-w-5xl w-full mx-auto space-y-10 min-w-0">
-          {/* Hero Section */}
-          <div className="space-y-4 text-center max-w-2xl mx-auto pt-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold shadow-2xs">
-              <Sparkles className="h-3.5 w-3.5 text-amber-700" />
-              <span>About MediaMind</span>
-            </div>
-            <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-stone-900 leading-tight">
-              Transforming the <span className="text-amber-700 underline decoration-amber-300 underline-offset-4">Screenshot Graveyard</span> into Your Second Brain
-            </h1>
-            <p className="text-sm md:text-base text-stone-600 leading-relaxed">
-              Every day, recommendations from Instagram Reels, Substack newsletters, TikTok, YouTube Shorts, and tweets get buried in camera rolls.
-              MediaMind uses Computer Vision and Multimodal AI to instantly convert those screenshots into verified catalog entries with one-click direct links.
+        <main className="mx-auto w-full max-w-6xl space-y-10 px-4 py-6 sm:px-8 sm:py-10 lg:space-y-12">
+          <section className="relative isolate overflow-hidden rounded-3xl border border-[#e3def7] bg-[#eeecff] px-6 py-10 sm:px-10 sm:py-14 lg:px-14 lg:py-18">
+            <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-35 -z-10 size-[26rem] rounded-full border border-[#d5cdf4] shadow-[0_0_0_30px_#e8e3ff,0_0_0_60px_#eae5ff,0_0_0_90px_#ece8ff]" />
+            <p className="inline-flex items-center gap-2 rounded-full border border-[#ded7ff] bg-white/65 px-3 py-1.5 text-xs font-semibold text-[#4b3cb4]">
+              <BookOpen className="size-3.5" aria-hidden="true" /> About MediaMind
             </p>
-          </div>
+            <h1 className="mt-4 max-w-[13ch] text-5xl leading-[.95] font-[690] tracking-[-.075em] sm:text-6xl lg:text-7xl">
+              For the things you meant to come back to.
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-[#575970] sm:text-lg">
+              A recommendation is easy to screenshot and hard to find later. MediaMind turns those captures into a private, searchable library of books, movies, shows, videos, courses, and more.
+            </p>
+          </section>
 
-          {/* Core Feature Pillars */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-xs space-y-3">
-              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 w-fit">
-                <Camera className="h-6 w-6" />
-              </div>
-              <h3 className="font-extrabold text-stone-900 text-base">Zero-Friction Ingestion</h3>
-              <p className="text-xs text-stone-600 leading-relaxed">
-                Drop phone screenshots directly into the app. OpenCV auto-rotates phone captures, normalizes dimensions, and crops focused covers without modifying your original files.
-              </p>
-            </div>
-
-            <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-xs space-y-3">
-              <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200 text-blue-800 w-fit">
-                <Cpu className="h-6 w-6" />
-              </div>
-              <h3 className="font-extrabold text-stone-900 text-base">Multimodal Intelligence</h3>
-              <p className="text-xs text-stone-600 leading-relaxed">
-                Powered by Gemini to extract structured entities, creators, subcategories, and visual clues, while querying Google Books and YouTube for official metadata.
-              </p>
-            </div>
-
-            <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-xs space-y-3">
-              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 w-fit">
-                <Search className="h-6 w-6" />
-              </div>
-              <h3 className="font-extrabold text-stone-900 text-base">Ask Your Library (RAG)</h3>
-              <p className="text-xs text-stone-600 leading-relaxed">
-                Natural language semantic search powered by vector similarity. Ask questions like <em>&quot;What was that podcast about habit building?&quot;</em> and get answers grounded in your saved items, linked back to their sources.
-              </p>
-            </div>
-          </div>
-
-          {/* Architecture & Reliability */}
-          <div className="bg-white rounded-3xl border border-stone-200 p-8 shadow-xs space-y-6">
-            <div className="flex items-center gap-3 border-b border-stone-100 pb-4">
-              <ShieldCheck className="h-6 w-6 text-emerald-600" />
-              <div>
-                <h3 className="font-extrabold text-lg text-stone-900">Enterprise Engineering Standards</h3>
-                <p className="text-xs text-stone-500">Built as a production-ready modular monolith with free-tier-first architecture</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-stone-700">
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Original Evidence Preservation</strong>: SHA-256 fingerprinting on private cloud storage; originals are never overwritten.</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Row-Level Security (RLS)</strong>: Supabase PostgreSQL ensures complete tenant isolation for private libraries and notes.</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Multi-Source Deduplication</strong>: Associating multiple screenshots of the same book or movie to a single library card.</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Tracked Latency</strong>: Extraction and retrieval timings are recorded per job and query. Response time depends on the model and provider load rather than a fixed SLA.</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Multi-Class Ingestion</strong>: Built-in support for Books, YouTube, Substack essays, Newsletters, Movies, TV, Courses, and Podcasts.</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Zero-Distraction UX</strong>: Horizontal category navigation with mouse wheel, touch swiping and arrow controls, so no content type is hidden.</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Tech Stack Pills */}
-          <div className="text-center space-y-3 pb-6">
-            <span className="text-xs font-bold uppercase tracking-wider text-stone-400">Powered By</span>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {["Next.js 16", "TypeScript", "Tailwind CSS", "FastAPI", "Python 3.12", "Google Gemini", "OpenCV", "Pillow", "Supabase Postgres", "pgvector"].map((tech) => (
-                <span
-                  key={tech}
-                  className="px-3 py-1 rounded-xl bg-stone-100 text-stone-700 text-xs font-semibold border border-stone-200"
-                >
-                  {tech}
-                </span>
+          <section aria-labelledby="about-workflow">
+            <p className="font-mono text-xs font-bold tracking-widest text-[#5344be]">01 / THE WORKSPACE</p>
+            <h2 id="about-workflow" className="mt-2 text-3xl font-semibold tracking-[-.055em] sm:text-4xl">How it comes together.</h2>
+            <div className="mt-5 grid gap-3 lg:grid-cols-3">
+              {pillars.map(({ icon: Icon, title, text }, index) => (
+                <article key={title} className="rounded-2xl border border-[#e2e2ef] bg-white p-6">
+                  <div className="mb-4 flex items-center justify-between">
+                    <span className="grid size-10 place-items-center rounded-xl bg-[#eeecff] text-[#5344dc]"><Icon className="size-5" aria-hidden="true" /></span>
+                    <span aria-hidden="true" className="font-mono text-xs font-semibold text-[#6659b0]">0{index + 1}</span>
+                  </div>
+                  <h3 className="text-lg font-semibold tracking-tight">{title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#575970]">{text}</p>
+                </article>
               ))}
             </div>
-          </div>
+          </section>
+
+          <section aria-labelledby="about-safeguards" className="rounded-3xl border border-[#e2e2ef] bg-white p-6 sm:p-8">
+            <div className="flex items-center gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eeecff] text-[#5344dc]"><ShieldCheck className="size-5" aria-hidden="true" /></span>
+              <div>
+                <p className="font-mono text-xs font-bold tracking-widest text-[#5344be]">02 / THE SAFEGUARDS</p>
+                <h2 id="about-safeguards" className="text-2xl font-semibold tracking-[-.05em]">Built to keep what matters.</h2>
+              </div>
+            </div>
+            <ul className="mt-5 grid gap-x-6 gap-y-4 border-t border-[#e2e2ef] pt-5 sm:grid-cols-2">
+              {safeguards.map(({ title, text }) => (
+                <li key={title} className="flex gap-2.5">
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#5344dc]" aria-hidden="true" />
+                  <div><h3 className="text-sm font-semibold">{title}</h3><p className="mt-1 text-sm leading-relaxed text-[#575970]">{text}</p></div>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section aria-labelledby="about-stack" className="pb-3">
+            <h2 id="about-stack" className="font-mono text-xs font-bold tracking-widest text-[#5344be]">UNDER THE HOOD</h2>
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {stack.map((tech) => <li key={tech} className="rounded-full border border-[#e2e2ef] bg-white px-3 py-1.5 text-xs font-medium text-[#575970]">{tech}</li>)}
+            </ul>
+          </section>
         </main>
       </div>
-
       <QuickUploadModal
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         onUploadSuccess={() => router.push("/library")}
       />
-
-      <AskLibraryModal
-        isOpen={isAskAIOpen}
-        onClose={() => setIsAskAIOpen(false)}
-      />
+      <AskLibraryModal isOpen={isAskAIOpen} onClose={() => setIsAskAIOpen(false)} />
     </div>
   );
 }

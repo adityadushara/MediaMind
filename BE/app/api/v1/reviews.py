@@ -25,7 +25,7 @@ from app.schemas.common import (
     ReviewCountsResponse,
     LibraryItemResponse,
 )
-from app.adapters.storage import get_storage_adapter
+from app.adapters.storage import get_storage_adapter, sign_owned_media
 from app.services.link_generator import generate_direct_link, resolve_subcategory
 
 logger = logging.getLogger("mediamind.reviews")
@@ -91,11 +91,11 @@ async def list_candidates(
         source_url = None
         crop_url = None
 
-        if cand.source_asset:
-            source_url = await storage.get_signed_url(cand.source_asset.file_path)
+        if cand.source_asset and cand.source_asset.user_id == current_user.id:
+            source_url = await sign_owned_media(storage, cand.source_asset.file_path, current_user.id)
 
-        if cand.derivative:
-            crop_url = await storage.get_signed_url(cand.derivative.storage_path)
+        if cand.derivative and cand.derivative.user_id == current_user.id:
+            crop_url = await sign_owned_media(storage, cand.derivative.storage_path, current_user.id, derivative=True)
 
         detail = IdentificationCandidateDetailResponse.model_validate(cand)
         detail.source_signed_url = source_url
@@ -129,10 +129,10 @@ async def get_candidate(
     source_url = None
     crop_url = None
 
-    if cand.source_asset:
-        source_url = await storage.get_signed_url(cand.source_asset.file_path)
-    if cand.derivative:
-        crop_url = await storage.get_signed_url(cand.derivative.storage_path)
+    if cand.source_asset and cand.source_asset.user_id == current_user.id:
+        source_url = await sign_owned_media(storage, cand.source_asset.file_path, current_user.id)
+    if cand.derivative and cand.derivative.user_id == current_user.id:
+        crop_url = await sign_owned_media(storage, cand.derivative.storage_path, current_user.id, derivative=True)
 
     detail = IdentificationCandidateDetailResponse.model_validate(cand)
     detail.source_signed_url = source_url
@@ -179,10 +179,10 @@ async def update_candidate(
     storage = get_storage_adapter()
     source_url = None
     crop_url = None
-    if cand.source_asset:
-        source_url = await storage.get_signed_url(cand.source_asset.file_path)
-    if cand.derivative:
-        crop_url = await storage.get_signed_url(cand.derivative.storage_path)
+    if cand.source_asset and cand.source_asset.user_id == current_user.id:
+        source_url = await sign_owned_media(storage, cand.source_asset.file_path, current_user.id)
+    if cand.derivative and cand.derivative.user_id == current_user.id:
+        crop_url = await sign_owned_media(storage, cand.derivative.storage_path, current_user.id, derivative=True)
 
     detail = IdentificationCandidateDetailResponse.model_validate(cand)
     detail.source_signed_url = source_url
@@ -316,12 +316,16 @@ def accept_candidate(
     if cand.job_id:
         pending_remaining = db.query(IdentificationCandidate).filter(
             IdentificationCandidate.job_id == cand.job_id,
+            IdentificationCandidate.user_id == current_user.id,
             IdentificationCandidate.review_status.in_(["needs_review", "pending"]),
             IdentificationCandidate.id != cand.id,
         ).count()
 
         if pending_remaining == 0:
-            parent_job = db.query(ProcessingJob).filter(ProcessingJob.id == cand.job_id).first()
+            parent_job = db.query(ProcessingJob).filter(
+                ProcessingJob.id == cand.job_id,
+                ProcessingJob.user_id == current_user.id,
+            ).first()
             if parent_job and parent_job.status == "needs_review":
                 parent_job.status = "identified"
 
@@ -356,16 +360,21 @@ def reject_candidate(
     if cand.job_id:
         pending_remaining = db.query(IdentificationCandidate).filter(
             IdentificationCandidate.job_id == cand.job_id,
+            IdentificationCandidate.user_id == current_user.id,
             IdentificationCandidate.review_status.in_(["needs_review", "pending"]),
             IdentificationCandidate.id != cand.id,
         ).count()
 
         if pending_remaining == 0:
-            parent_job = db.query(ProcessingJob).filter(ProcessingJob.id == cand.job_id).first()
+            parent_job = db.query(ProcessingJob).filter(
+                ProcessingJob.id == cand.job_id,
+                ProcessingJob.user_id == current_user.id,
+            ).first()
             if parent_job and parent_job.status == "needs_review":
                 # Check if at least one candidate was accepted
                 accepted_count = db.query(IdentificationCandidate).filter(
                     IdentificationCandidate.job_id == cand.job_id,
+                    IdentificationCandidate.user_id == current_user.id,
                     IdentificationCandidate.review_status == "accepted",
                 ).count()
                 parent_job.status = "identified" if accepted_count > 0 else "unidentified"
@@ -431,7 +440,10 @@ def accept_all_job_candidates(
         cand.resolved_at = now
         accepted_items.append(library_item)
 
-    parent_job = db.query(ProcessingJob).filter(ProcessingJob.id == job_id).first()
+    parent_job = db.query(ProcessingJob).filter(
+        ProcessingJob.id == job_id,
+        ProcessingJob.user_id == current_user.id,
+    ).first()
     if parent_job and parent_job.status == "needs_review":
         parent_job.status = "identified"
 

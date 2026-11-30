@@ -2,31 +2,35 @@ import hashlib
 import io
 import logging
 import os
+import re
 from pathlib import Path
 import urllib.parse
 import uuid
 from typing import List, Optional
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Header, Query, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc
 
 from app.core.config import settings
+from app.core.ratelimit import rate_limit
 from app.core.security import get_current_user, AuthenticatedUser
 from app.db.session import get_db
-from app.models.entities import SourceAsset, ProcessingJob, ItemSource, LibraryItem, ImageDerivative, IdentificationCandidate
+from app.models.entities import SourceAsset, ProcessingJob, ItemSource, LibraryItem, ImageDerivative
 from app.schemas.common import (
     AssetUploadResponse,
     BatchUploadResponse,
+    UploadFileError,
     SourceAssetResponse,
     SourceAssetListResponse,
     SourceAssetDetailResponse,
     ProcessingJobResponse,
     LinkedLibraryItem,
 )
-from app.adapters.storage import get_storage_adapter
+from app.adapters.storage import PREVIEW_IMAGE_TYPES, get_storage_adapter, is_owned_media_path, sign_owned_media
+from app.adapters.storage.local import LocalStorageAdapter
 
 try:
     import pillow_heif
@@ -45,9 +49,10 @@ ALLOWED_MIME_TYPES = {
     "image/avif": ".avif",
 }
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15 MB
+MAX_BATCH_FILES = 20
 
 
-def process_image_file(file_bytes: bytes, filename: str) -> tuple[int, int, str]:
+def process_image_file(file_bytes: bytes) -> tuple[int, int, str]:
     """Validate image magic bytes with Pillow and return width, height, and verified format."""
     try:
         img = Image.open(io.BytesIO(file_bytes))
@@ -57,11 +62,11 @@ def process_image_file(file_bytes: bytes, filename: str) -> tuple[int, int, str]
         width, height = img.size
         format_lower = img.format.lower() if img.format else "png"
         return width, height, format_lower
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Uploaded file '{filename}' is not a valid or readable image: {str(e)}"
-        )
+            detail="File is not a valid or readable image",
+        ) from None
 
 
 @router.post("/upload", response_model=BatchUploadResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -70,92 +75,67 @@ async def upload_assets(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     force_reupload: bool = Query(False, description="Force new upload even if identical hash exists"),
     current_user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
+    db: Session = Depends(get_db),
+    _: None = rate_limit("upload"),
+) -> BatchUploadResponse | JSONResponse:
     if not files:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files uploaded")
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Upload at most {MAX_BATCH_FILES} screenshots per batch",
+        )
 
     storage = get_storage_adapter()
-    results: List[AssetUploadResponse] = []
+    results: list[AssetUploadResponse] = []
+    failures: list[tuple[int, UploadFileError]] = []
+    idempotency_key = (idempotency_key or "").strip() or None
 
-    # 1. Check idempotency key if provided (single request replay protection)
-    if idempotency_key:
-        existing_asset = db.query(SourceAsset).filter(
-            SourceAsset.user_id == current_user.id,
-            SourceAsset.idempotency_key == idempotency_key
-        ).first()
-        if existing_asset:
-            latest_job = db.query(ProcessingJob).filter(
-                ProcessingJob.source_asset_id == existing_asset.id,
-                ProcessingJob.user_id == current_user.id
-            ).order_by(ProcessingJob.created_at.desc()).first()
-            return BatchUploadResponse(
-                assets=[
-                    AssetUploadResponse(
-                        asset_id=existing_asset.id,
-                        file_name=existing_asset.file_name,
-                        sha256_hash=existing_asset.sha256_hash,
-                        file_size_bytes=existing_asset.file_size_bytes,
-                        mime_type=existing_asset.mime_type,
-                        job_id=latest_job.id if latest_job else "",
-                        status=latest_job.status if latest_job else "awaiting_identification",
-                        is_duplicate=True
-                    )
-                ],
-                total_count=1
-            )
+    for index, upload_file in enumerate(files):
+        file_name = upload_file.filename or "screenshot"
+        stored_path = None
+        try:
+            file_key = idempotency_key
+            if idempotency_key and len(files) > 1:
+                file_key = hashlib.sha256(f"{index}:{idempotency_key}".encode()).hexdigest()
 
-    for upload_file in files:
-        content = await upload_file.read()
-        if len(content) > MAX_FILE_SIZE:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File '{upload_file.filename}' exceeds maximum allowed size of 15MB"
-            )
+            own_assets = db.query(SourceAsset).filter(SourceAsset.user_id == current_user.id)
+            existing_asset = own_assets.filter(SourceAsset.idempotency_key == file_key).first() if file_key else None
+            if not existing_asset:
+                content = await upload_file.read(MAX_FILE_SIZE + 1)
+                if len(content) > MAX_FILE_SIZE:
+                    raise HTTPException(status_code=413, detail="File exceeds maximum allowed size of 15MB")
+                width, height, img_format = process_image_file(content)
+                mime_type = Image.MIME.get(img_format.upper(), f"image/{img_format}")
+                sha256_hash = hashlib.sha256(content).hexdigest()
+                if not force_reupload:
+                    existing_asset = own_assets.filter(SourceAsset.sha256_hash == sha256_hash).first()
 
-        # Validate with Pillow
-        width, height, img_format = process_image_file(content, upload_file.filename or "unknown")
-
-        # Determine MIME type
-        mime_type = upload_file.content_type or f"image/{img_format}"
-        if mime_type not in ALLOWED_MIME_TYPES:
-            mime_type = f"image/{img_format}"
-
-        # Compute SHA-256
-        sha256_hash = hashlib.sha256(content).hexdigest()
-
-        # Deduplication check by SHA-256 (unless force_reupload is requested)
-        if not force_reupload:
-            existing_hash_asset = db.query(SourceAsset).filter(
-                SourceAsset.user_id == current_user.id,
-                SourceAsset.sha256_hash == sha256_hash
-            ).first()
-            if existing_hash_asset:
+            if existing_asset:
                 latest_job = db.query(ProcessingJob).filter(
-                    ProcessingJob.source_asset_id == existing_hash_asset.id,
-                    ProcessingJob.user_id == current_user.id
+                    ProcessingJob.source_asset_id == existing_asset.id,
+                    ProcessingJob.user_id == current_user.id,
                 ).order_by(ProcessingJob.created_at.desc()).first()
                 results.append(AssetUploadResponse(
-                    asset_id=existing_hash_asset.id,
-                    file_name=existing_hash_asset.file_name,
-                    sha256_hash=existing_hash_asset.sha256_hash,
-                    file_size_bytes=existing_hash_asset.file_size_bytes,
-                    mime_type=existing_hash_asset.mime_type,
+                    asset_id=existing_asset.id,
+                    file_name=file_name,
+                    sha256_hash=existing_asset.sha256_hash,
+                    file_size_bytes=existing_asset.file_size_bytes,
+                    mime_type=existing_asset.mime_type,
                     job_id=latest_job.id if latest_job else "",
                     status=latest_job.status if latest_job else "awaiting_identification",
-                    is_duplicate=True
+                    is_duplicate=True,
                 ))
                 continue
 
-        # Asset ID & Storage path
-        asset_id = str(uuid.uuid4())
-        ext = ALLOWED_MIME_TYPES.get(mime_type, f".{img_format}")
-        storage_path = f"screenshots/{current_user.id}/{asset_id}{ext}"
+            # Asset ID & Storage path
+            asset_id = str(uuid.uuid4())
+            ext = ALLOWED_MIME_TYPES.get(mime_type, f".{img_format}")
+            storage_path = f"screenshots/{current_user.id}/{asset_id}{ext}"
 
-        # Upload original file to private storage
-        stored_path = await storage.upload_file(storage_path, content, mime_type)
+            # Upload original file to private storage
+            stored_path = await storage.upload_file(storage_path, content, mime_type)
 
-        try:
             # Create source asset record
             asset = SourceAsset(
                 id=asset_id,
@@ -167,7 +147,7 @@ async def upload_assets(
                 sha256_hash=sha256_hash,
                 image_width=width,
                 image_height=height,
-                idempotency_key=idempotency_key
+                idempotency_key=file_key
             )
             db.add(asset)
 
@@ -214,35 +194,45 @@ async def upload_assets(
             )
             db.add(item_source)
 
-            db.commit()
-        except Exception as e:
-            db.rollback()
-            # Attempt storage cleanup if DB persistence failed
-            try:
-                await storage.delete_file(stored_path)
-            except Exception as cleanup_err:
-                logger.critical(
-                    "ORPHANED_STORAGE_OBJECT: Failed to clean up file after DB rollback: "
-                    f"path='{stored_path}', user='{current_user.id}', error='{cleanup_err}'"
-                )
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to persist asset record: {str(e)}"
+            result = AssetUploadResponse(
+                asset_id=asset_id,
+                file_name=asset.file_name,
+                sha256_hash=sha256_hash,
+                file_size_bytes=len(content),
+                mime_type=mime_type,
+                job_id=job_id,
+                status="awaiting_identification",
+                library_item_id=library_item_id,
             )
+            db.commit()
+            results.append(result)
+        except HTTPException as exc:
+            failures.append((exc.status_code, UploadFileError(file_name=file_name, error=exc.detail)))
+        except Exception:
+            db.rollback()
+            logger.exception("Screenshot upload failed")
+            if stored_path:
+                try:
+                    if not await storage.delete_file(stored_path):
+                        logger.critical("ORPHANED_STORAGE_OBJECT: Storage cleanup failed for asset %s", asset_id)
+                except Exception:
+                    logger.critical("ORPHANED_STORAGE_OBJECT: Storage cleanup failed for asset %s", asset_id)
+            failures.append((
+                500,
+                UploadFileError(file_name=file_name, error="Could not save the screenshot or queue its processing job"),
+            ))
 
-        results.append(AssetUploadResponse(
-            asset_id=asset_id,
-            file_name=asset.file_name,
-            sha256_hash=sha256_hash,
-            file_size_bytes=asset.file_size_bytes,
-            mime_type=mime_type,
-            job_id=job_id,
-            status="awaiting_identification",
-            is_duplicate=False,
-            library_item_id=library_item_id
-        ))
+    response = BatchUploadResponse(
+        assets=results,
+        total_count=len(results),
+        errors=[failure for _, failure in failures],
+    )
+    if results:
+        return response
 
-    return BatchUploadResponse(assets=results, total_count=len(results))
+    status_code = 500 if any(code == 500 for code, _ in failures) else min(code for code, _ in failures)
+    detail = next(failure.error for code, failure in failures if code == status_code)
+    return JSONResponse(status_code=status_code, content={**response.model_dump(), "detail": detail})
 
 
 @router.get("", response_model=SourceAssetListResponse)
@@ -278,7 +268,10 @@ async def list_source_assets(
     items: List[SourceAssetResponse] = []
 
     for a in assets:
-        signed_url = await storage.get_signed_url(a.file_path, expires_in_seconds=900)
+        signed_url = (
+            await sign_owned_media(storage, a.file_path, current_user.id)
+            if a.mime_type in PREVIEW_IMAGE_TYPES else None
+        )
         latest_job = db.query(ProcessingJob).filter(
             ProcessingJob.source_asset_id == a.id,
             ProcessingJob.user_id == current_user.id
@@ -318,7 +311,10 @@ async def get_asset(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source asset not found")
 
     storage = get_storage_adapter()
-    signed_url = await storage.get_signed_url(asset.file_path, expires_in_seconds=900)
+    signed_url = (
+        await sign_owned_media(storage, asset.file_path, current_user.id)
+        if asset.mime_type in PREVIEW_IMAGE_TYPES else None
+    )
 
     latest_job = db.query(ProcessingJob).filter(
         ProcessingJob.source_asset_id == asset.id,
@@ -375,7 +371,12 @@ async def get_asset_signed_url(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source asset not found")
 
     storage = get_storage_adapter()
-    signed_url = await storage.get_signed_url(asset.file_path, expires_in_seconds=900)
+    signed_url = (
+        await sign_owned_media(storage, asset.file_path, current_user.id)
+        if asset.mime_type in PREVIEW_IMAGE_TYPES else None
+    )
+    if signed_url is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on storage")
     return {
         "asset_id": asset.id,
         "signed_url": signed_url,
@@ -389,46 +390,63 @@ async def delete_asset(
     current_user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Delete a source screenshot asset, associated jobs, candidates, and storage object."""
+    """Delete an owned source and its registered, owner-scoped storage objects."""
     asset = db.query(SourceAsset).filter(
         SourceAsset.id == asset_id,
         SourceAsset.user_id == current_user.id
-    ).first()
+    ).with_for_update().first()
     if not asset:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source asset not found")
 
-    storage = get_storage_adapter()
+    inline = asset.file_path.startswith("data:")
+    paths: list[str] = []
+    uuid_pattern = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    safe_owner = re.fullmatch(r"[a-zA-Z0-9_-]+", current_user.id)
+    if not inline:
+        original = rf"{re.escape(current_user.id)}/{uuid_pattern}\.[a-z0-9]+"
+        root = rf"(?:screenshots/|{re.escape(settings.SUPABASE_STORAGE_BUCKET)}/)?"
+        if not safe_owner or not re.fullmatch(root + original, asset.file_path):
+            raise HTTPException(status_code=409, detail="Cannot verify the screenshot storage path")
 
-    # 1. Delete associated item sources links
-    db.query(ItemSource).filter(ItemSource.source_asset_id == asset_id).delete(synchronize_session=False)
+    for derivative in asset.derivatives:
+        if not safe_owner or derivative.user_id != current_user.id or not re.fullmatch(uuid_pattern, derivative.id):
+            continue
+        derivative_path = f"screenshots/{current_user.id}/derivatives/{derivative.id}.jpg"
+        if derivative.storage_path == derivative_path:
+            paths.append(derivative_path)
+    if not inline:
+        paths.append(asset.file_path)
 
-    # 2. Delete candidates and their derivatives
-    candidates = db.query(IdentificationCandidate).filter(IdentificationCandidate.source_asset_id == asset_id).all()
-    for cand in candidates:
-        if cand.derivative_id:
-            deriv = db.query(ImageDerivative).filter(ImageDerivative.id == cand.derivative_id).first()
-            if deriv:
-                try:
-                    await storage.delete_file(deriv.storage_path)
-                except Exception:
-                    pass
-                db.delete(deriv)
-        db.delete(cand)
-
-    # 3. Delete processing jobs
-    db.query(ProcessingJob).filter(ProcessingJob.source_asset_id == asset_id).delete(synchronize_session=False)
-
-    # 4. Delete physical file from storage
+    file_name = asset.file_name
     try:
-        await storage.delete_file(asset.file_path)
-    except Exception as e:
-        logger.warning(f"Could not delete physical storage file {asset.file_path}: {e}")
+        db.delete(asset)
+        db.flush()
+    except Exception as exc:
+        db.rollback()
+        logger.error("Could not prepare source deletion for asset %s (%s)", asset_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Could not delete the source record; retry deletion") from None
 
-    # 5. Delete asset record
-    db.delete(asset)
-    db.commit()
+    if paths:
+        try:
+            storage = get_storage_adapter()
+            if isinstance(storage, LocalStorageAdapter) and any(not path.startswith("screenshots/") for path in paths):
+                raise RuntimeError("Cannot verify that the object is stored locally")
+            for path in paths:
+                if not await storage.delete_file(path, missing_ok=True):
+                    raise RuntimeError("Storage deletion was not confirmed")
+        except Exception as exc:
+            db.rollback()
+            logger.warning("Could not remove storage for asset %s (%s)", asset_id, type(exc).__name__)
+            raise HTTPException(status_code=502, detail="Could not remove screenshot storage; retry deletion") from None
 
-    return {"success": True, "message": f"Asset '{asset.file_name}' deleted successfully", "asset_id": asset_id}
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error("Could not commit source deletion for asset %s (%s)", asset_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Could not delete the source record; retry deletion") from None
+
+    return {"success": True, "message": f"Asset '{file_name}' deleted successfully", "asset_id": asset_id}
 
 
 @router.get("/media/{file_path:path}")
@@ -496,6 +514,8 @@ async def serve_local_media(
         SourceAsset.user_id == effective_user_id,
         SourceAsset.file_path == rel_storage_path,
     ).first()
+    if asset_match and asset_match.mime_type not in PREVIEW_IMAGE_TYPES:
+        raise HTTPException(status_code=404, detail="Image preview is unavailable")
     if not asset_match:
         derivative_match = db.query(ImageDerivative).filter(
             ImageDerivative.user_id == effective_user_id,
@@ -528,7 +548,7 @@ async def serve_local_media(
     return Response(
         content=data,
         media_type=mime,
-        headers={"Cache-Control": "public, max-age=3600"}
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
     )
 
 
@@ -543,13 +563,17 @@ async def download_asset_file(
         SourceAsset.id == asset_id,
         SourceAsset.user_id == current_user.id,
     ).first()
-    if not asset:
+    if not asset or not is_owned_media_path(asset.file_path, current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source asset not found")
 
     storage = get_storage_adapter()
     try:
         data = await storage.download_file(asset.file_path)
-        return Response(content=data, media_type=asset.mime_type)
+        headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        if asset.mime_type in PREVIEW_IMAGE_TYPES:
+            return Response(content=data, media_type=asset.mime_type, headers=headers)
+        headers["Content-Disposition"] = "attachment"
+        return Response(content=data, media_type="application/octet-stream", headers=headers)
     except (FileNotFoundError, PermissionError):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on storage")
 
@@ -565,12 +589,12 @@ async def download_derivative_file(
         ImageDerivative.id == derivative_id,
         ImageDerivative.user_id == current_user.id,
     ).first()
-    if not deriv:
+    if not deriv or not is_owned_media_path(deriv.storage_path, current_user.id, derivative=True):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Derivative crop not found")
 
     storage = get_storage_adapter()
     try:
         data = await storage.download_file(deriv.storage_path)
-        return Response(content=data, media_type=deriv.mime_type)
+        return Response(content=data, media_type=deriv.mime_type, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     except (FileNotFoundError, PermissionError):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on storage")

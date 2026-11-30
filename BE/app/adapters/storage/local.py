@@ -48,7 +48,19 @@ class LocalStorageAdapter(BaseStorageAdapter):
         # Local development URL; validated by serve_local_media
         return f"/api/v1/assets/media/{clean_path}"
 
-    async def delete_file(self, file_path: str) -> bool:
+    async def delete_file(self, file_path: str, *, missing_ok: bool = False) -> bool:
+        if missing_ok:
+            for root in dict.fromkeys((
+                self.base_path,
+                (self.base_path.parent / "BE" / "storage_data").resolve(),
+                (self.base_path.parent / "storage_data").resolve(),
+            )):
+                target = root / file_path
+                if not target.is_relative_to(root) or target.resolve() != target:
+                    raise PermissionError("Unsafe local storage path")
+                target.unlink(missing_ok=True)
+            return True
+
         target_file = self._resolve_safe_path(file_path)
         deleted = False
         if target_file.exists():

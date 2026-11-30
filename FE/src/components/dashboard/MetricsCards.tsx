@@ -16,67 +16,54 @@ export function MetricsCards({
 }: MetricsCardsProps) {
   const cards = [
     {
-      title: "Saved Items",
+      title: "Saved items",
       value: totalItems,
       subtitle: "In your personal library",
       icon: BookOpen,
-      iconColor: "text-amber-800",
-      bgColor: "bg-amber-100",
-      borderColor: "border-amber-200",
+      tone: "bg-[#eeecff] text-[#5344dc]",
     },
     {
-      title: "Reading / Watching",
-      value: consuming,
-      subtitle: "Currently in progress",
-      icon: Clock,
-      iconColor: "text-blue-800",
-      bgColor: "bg-blue-100",
-      borderColor: "border-blue-200",
-    },
-    {
-      title: "Want to Study",
+      title: "Up next",
       value: wantToConsume,
-      subtitle: "Saved for upcoming sessions",
+      subtitle: "Saved for later",
       icon: Bookmark,
-      iconColor: "text-orange-800",
-      bgColor: "bg-orange-100",
-      borderColor: "border-orange-200",
+      tone: "bg-stone-100 text-stone-600",
+    },
+    {
+      title: "In progress",
+      value: consuming,
+      subtitle: "Reading, watching, or listening",
+      icon: Clock,
+      tone: "bg-blue-50 text-blue-700",
     },
     {
       title: "Finished",
       value: completed,
-      subtitle: "Completed & learned",
+      subtitle: "Marked complete",
       icon: CheckCircle2,
-      iconColor: "text-emerald-800",
-      bgColor: "bg-emerald-100",
-      borderColor: "border-emerald-200",
+      tone: "bg-emerald-50 text-emerald-700",
     },
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {cards.map((card, idx) => {
-        const Icon = card.icon;
-        return (
-          <div
-            key={idx}
-            className="p-5 rounded-2xl border border-stone-200 bg-white shadow-sm transition-all hover:shadow-md hover:border-amber-300"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                {card.title}
+    <section aria-labelledby="library-overview-title">
+      <h2 id="library-overview-title" className="mb-3 text-lg font-semibold tracking-tight">
+        Library at a glance
+      </h2>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map(({ title, value, subtitle, icon: Icon, tone }) => (
+          <div key={title} className="min-w-0 rounded-xl border border-stone-200 bg-white p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tone}`}>
+                <Icon aria-hidden="true" className="size-4" />
               </span>
-              <div className={`p-2 rounded-xl ${card.bgColor} ${card.iconColor}`}>
-                <Icon className="h-4 w-4" />
-              </div>
+              <dt className="text-sm font-semibold leading-tight">{title}</dt>
             </div>
-            <div className="text-3xl font-extrabold tracking-tight text-stone-900 mb-1">
-              {card.value}
-            </div>
-            <div className="text-xs font-medium text-stone-500">{card.subtitle}</div>
+            <dd className="mt-3 text-[2rem] leading-none font-semibold tracking-tighter tabular-nums">{value}</dd>
+            <dd className="mt-1.5 text-xs leading-snug text-stone-600">{subtitle}</dd>
           </div>
-        );
-      })}
-    </div>
+        ))}
+      </dl>
+    </section>
   );
 }

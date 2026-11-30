@@ -19,6 +19,6 @@ class BaseStorageAdapter(ABC):
         pass
 
     @abstractmethod
-    async def delete_file(self, file_path: str) -> bool:
+    async def delete_file(self, file_path: str, *, missing_ok: bool = False) -> bool:
         """Delete file from storage."""
         pass

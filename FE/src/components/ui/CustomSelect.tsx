@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Check } from "lucide-react";
 
 export interface SelectOption {
@@ -22,6 +22,7 @@ interface CustomSelectProps {
   size?: "xs" | "sm" | "md";
   disabled?: boolean;
   id?: string;
+  "aria-label"?: string;
 }
 
 export function CustomSelect({
@@ -35,131 +36,174 @@ export function CustomSelect({
   size = "sm",
   disabled = false,
   id,
+  "aria-label": label,
 }: CustomSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
 
-  const selectedOption = options.find((opt) => opt.value === value);
+  const selectedIndex = options.findIndex((opt) => opt.value === value);
+  const selectedOption = options[selectedIndex];
+  const expanded = isOpen && !disabled && options.length > 0;
+  const activeOptionId = expanded && options[activeIndex] ? `${listId}-${activeIndex}` : undefined;
 
-  // Close when clicking outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
-        setIsOpen(false);
-      }
-    }
-
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+    if (!expanded) return;
+    const handleOutside = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setIsOpen(false);
     };
-  }, [isOpen]);
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
+  }, [expanded]);
 
-  // Keyboard navigation
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (disabled) return;
-    if (e.key === "Escape") {
-      setIsOpen(false);
-    } else if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      setIsOpen((prev) => !prev);
-    } else if (e.key === "ArrowDown" && isOpen) {
-      e.preventDefault();
-      const currentIndex = options.findIndex((opt) => opt.value === value);
-      const nextIndex = (currentIndex + 1) % options.length;
-      onChange(options[nextIndex].value);
-    } else if (e.key === "ArrowUp" && isOpen) {
-      e.preventDefault();
-      const currentIndex = options.findIndex((opt) => opt.value === value);
-      const prevIndex = (currentIndex - 1 + options.length) % options.length;
-      onChange(options[prevIndex].value);
+  useEffect(() => {
+    if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeOptionId]);
+
+  const selectOption = (option?: SelectOption) => {
+    if (option && option.value !== value) onChange(option.value);
+    setIsOpen(false);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled || !options.length) return;
+    switch (event.key) {
+      case "Escape":
+        if (!expanded) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setIsOpen(false);
+        return;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        if (expanded) selectOption(options[activeIndex]);
+        else {
+          setActiveIndex(Math.max(selectedIndex, 0));
+          setIsOpen(true);
+        }
+        return;
+      case "ArrowDown":
+      case "ArrowUp": {
+        event.preventDefault();
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        setActiveIndex(expanded
+          ? Math.min(Math.max(activeIndex + direction, 0), options.length - 1)
+          : selectedIndex >= 0 ? selectedIndex : direction > 0 ? 0 : options.length - 1);
+        setIsOpen(true);
+        return;
+      }
+      case "Home":
+      case "End":
+        event.preventDefault();
+        setActiveIndex(event.key === "Home" ? 0 : options.length - 1);
+        setIsOpen(true);
+        return;
+      default: {
+        if (event.key.length !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
+        const start = expanded ? activeIndex : selectedIndex;
+        for (let offset = 1; offset <= options.length; offset++) {
+          const index = (start + offset) % options.length;
+          if (options[index].label.toLowerCase().startsWith(event.key.toLowerCase())) {
+            event.preventDefault();
+            setActiveIndex(index);
+            setIsOpen(true);
+            return;
+          }
+        }
+      }
     }
   };
 
   const sizeClasses = {
-    xs: "px-2.5 py-1 text-[11px] font-semibold gap-1.5 rounded-lg",
-    sm: "px-3 py-1.5 text-xs font-semibold gap-2 rounded-xl",
-    md: "px-3.5 py-2 text-sm font-semibold gap-2 rounded-xl",
+    xs: "min-h-8 px-2.5 text-xs font-medium gap-1.5 rounded-lg",
+    sm: "min-h-9 px-3 text-xs font-medium gap-2 rounded-lg",
+    md: "min-h-11 px-3.5 text-sm font-medium gap-2 rounded-xl",
   };
 
   return (
     <div
       ref={containerRef}
-      className={`relative inline-block text-left ${className}`}
-      onKeyDown={handleKeyDown}
-      id={id}
+      className={`relative inline-block min-w-0 max-w-full text-left ${className}`}
     >
       <button
         type="button"
-        disabled={disabled}
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={`flex items-center justify-between bg-white border border-stone-200 text-stone-800 shadow-2xs hover:border-amber-400 hover:bg-stone-50/80 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses[size]} ${buttonClassName}`}
+        id={id}
+        role="combobox"
+        disabled={disabled || options.length === 0}
+        onKeyDown={handleKeyDown}
+        onBlur={() => setIsOpen(false)}
+        onClick={() => {
+          if (!expanded) setActiveIndex(Math.max(selectedIndex, 0));
+          setIsOpen(!expanded);
+        }}
+        className={`flex max-w-full items-center justify-between border bg-white text-stone-800 transition-colors hover:border-amber-300 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-not-allowed disabled:opacity-50 ${expanded ? "border-amber-400" : "border-stone-200"} ${sizeClasses[size]} ${buttonClassName}`}
+        aria-label={label}
         aria-haspopup="listbox"
-        aria-expanded={isOpen}
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
+        aria-activedescendant={activeOptionId}
       >
         <span className="flex items-center gap-1.5 truncate text-left">
           {selectedOption?.icon && (
-            <span className="shrink-0">{selectedOption.icon}</span>
+            <span className="shrink-0" aria-hidden="true">{selectedOption.icon}</span>
           )}
           <span className="truncate">
             {selectedOption ? selectedOption.label : placeholder}
           </span>
           {selectedOption?.badge && (
-            <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+            <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">
               {selectedOption.badge}
             </span>
           )}
         </span>
-        <ChevronDown
+        <ChevronDown aria-hidden="true"
           className={`h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform duration-200 ${
-            isOpen ? "rotate-180 text-amber-600" : ""
+            expanded ? "rotate-180 text-amber-600" : ""
           }`}
         />
       </button>
 
-      {isOpen && (
+      {expanded && (
         <div
           role="listbox"
-          className={`absolute left-0 z-50 mt-1 min-w-full w-max max-w-xs rounded-xl bg-white border border-stone-200 shadow-lg py-1 ring-1 ring-black/5 focus:outline-none animate-in fade-in-50 zoom-in-95 duration-100 max-h-60 overflow-auto ${menuClassName}`}
+          aria-label={label ?? "Options"}
+          id={listId}
+          className={`absolute left-0 z-50 mt-1 max-h-60 w-max min-w-full max-w-[min(20rem,80vw)] overflow-auto rounded-xl border border-stone-200 bg-white p-1 shadow-lg ${menuClassName}`}
         >
-          {options.map((option) => {
+          {options.map((option, index) => {
             const isSelected = option.value === value;
             return (
-              <button
+              <div
                 key={option.value}
-                type="button"
                 role="option"
+                id={`${listId}-${index}`}
                 aria-selected={isSelected}
-                onClick={() => {
-                  onChange(option.value);
-                  setIsOpen(false);
-                }}
-                className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium transition-colors text-left cursor-pointer ${
-                  isSelected
-                    ? "bg-amber-50 text-amber-900 font-bold"
-                    : "text-stone-700 hover:bg-stone-100 hover:text-stone-900"
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => selectOption(option)}
+                className={`flex min-h-9 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                  index === activeIndex
+                    ? "bg-amber-100 text-amber-900"
+                    : isSelected ? "bg-amber-50 text-amber-800" : "text-stone-700"
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
                   {option.icon && (
-                    <span className="shrink-0">{option.icon}</span>
+                    <span className="shrink-0" aria-hidden="true">{option.icon}</span>
                   )}
                   <span className="truncate">{option.label}</span>
                   {option.badge && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                    <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">
                       {option.badge}
                     </span>
                   )}
                 </span>
                 {isSelected && (
-                  <Check className="h-3.5 w-3.5 text-amber-600 shrink-0 ml-2" />
+                  <Check className="h-3.5 w-3.5 text-amber-600 shrink-0 ml-2" aria-hidden="true" />
                 )}
-              </button>
+              </div>
             );
           })}
         </div>

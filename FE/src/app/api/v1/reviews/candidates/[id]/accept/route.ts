@@ -70,8 +70,9 @@ export async function POST(
 
     return NextResponse.json(item);
   } catch (err: unknown) {
+    console.error("[Review] Accept failed", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
-      { detail: err instanceof Error ? err.message : "Accept failed" },
+      { detail: "Could not accept this candidate. Please try again." },
       { status: 500 }
     );
   }

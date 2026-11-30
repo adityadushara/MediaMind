@@ -88,9 +88,38 @@ describe("API error handling fixes", () => {
     );
 
     const file = new File(["not-an-image"], "fake.png", { type: "image/png" });
-    await expect(uploadScreenshotFiles([file])).rejects.toThrow(
-      "File is not a supported image"
-    );
+    // Per-file failures resolve with a readable error instead of rejecting the batch.
+    const result = await uploadScreenshotFiles([file]);
+    expect(result.assets).toEqual([]);
+    expect(result.errors).toEqual([
+      { file_name: "fake.png", error: "File is not a supported image" },
+    ]);
+  });
+
+  it("uploads each file in its own request so one large file cannot fail the batch", async () => {
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ assets: [{ asset_id: "a1", file_name: "one.png", job_id: "j1", status: "queued" }], total_count: 1 }),
+          { status: 202, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ detail: "File exceeds maximum allowed size of 15MB" }),
+          { status: 413, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const files = [
+      new File(["a"], "one.png", { type: "image/png" }),
+      new File(["b"], "two.png", { type: "image/png" }),
+    ];
+    const result = await uploadScreenshotFiles(files);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(result.assets.map((asset) => asset.asset_id)).toEqual(["a1"]);
+    expect(result.errors?.[0]?.file_name).toBe("two.png");
+    expect(result.errors?.[0]?.error).toContain("15MB");
   });
 });
 
@@ -150,7 +179,7 @@ describe("QuickUploadModal UX & duplicate feedback", () => {
       />
     );
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

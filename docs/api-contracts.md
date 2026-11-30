@@ -26,6 +26,16 @@
 
 ## 2. Endpoints Overview
 
+`GET /api/v1/library/{item_id}` backs the private `/library/{id}` page. It returns the saved item, its linked original screenshots and at most 30 recorded processing runs, newest first. Runs include their status, model, prompt version, source ID and timestamp, not raw AI output. Missing and other-account items return 404 without evidence.
+
+Manual text capture uses `POST /api/v1/library` with `content_type: "other"`, `subcategory: "Text note"`, a title of 1–160 characters and `overview` of 1–12,000 characters. The note is saved as a manual entry, without creating a processing job or a generated external link.
+
+FastAPI-only capture endpoints: `POST /api/v1/capture/files` accepts one multipart `file` (PDF or UTF-8 `.txt`, up to 5 MiB). `POST /api/v1/capture/url` takes `{"url":"https://example.com/"}` and accepts public HTML or plain text up to 1 MiB. Destination addresses are checked for every request and redirect. Neither endpoint queues AI processing. Both return `item_id`, `source_asset_id`, and `is_duplicate` (201 for a new capture, 200 for an existing item with the same bytes). Private non-image files are served as attachments, not inline content, via `GET /api/v1/assets/{asset_id}/file`.
+
+`GET /api/v1/library` excludes archived items by default. Set `archived=true` for archived items, `favorite=true` for favorites, and `tag` or `collection` for exact name filters. `PATCH /api/v1/library/{item_id}` accepts `favorite`, `archived`, `tags`, and `collections`. It normalizes labels and allows up to 24 per array. Direct item links and whole-library totals still include archived items.
+
+`POST /api/v1/intelligence/analyze` (FastAPI) accepts `mode`: `ask` with a question of up to 500 characters, `summary` with one item ID, or `compare` with two to four distinct IDs. Only the authenticated account's verified or manually added items are eligible. Pass `use_gemini: true` to opt in; otherwise the server returns saved evidence without making a provider request. Responses include `status`, `method`, `points` with cited IDs, a separate `citations` array, and limitations. Unavailable or invalid provider output falls back to saved evidence; missing, inaccessible and unverified selections are indistinguishable.
+
 ### 2.1. System & Health
 - `GET /health`
   - Returns backend health status, database ping, and storage accessibility.
@@ -62,7 +72,7 @@
   - Creates `source_assets` record and initializes `processing_jobs` (in M2, sets status to `awaiting_identification`).
   - Creates a placeholder library item with `verification_status = "unverified"`; the worker later promotes it to `needs_review` or `auto_accepted`, and only the user can mark it `verified`.
   - Storage failure cleanup: If database creation fails after storage upload, storage is immediately cleaned up; if storage cleanup fails, an error is logged with orphan details for administrative recovery.
-  - Response `202 Accepted`:
+  - Response `202 Accepted` when at least one file is accepted or deduplicated. `total_count` counts those files; `errors` lists rejected files by `file_name` and `error`. Each valid file keeps its original and individual job even when another file in the batch fails. When none succeeds, a non-2xx response includes the per-file errors.
     ```json
     {
       "assets": [
@@ -77,7 +87,8 @@
           "is_duplicate": false
         }
       ],
-      "total_count": 1
+      "total_count": 1,
+      "errors": [{"file_name": "unreadable.png", "error": "Invalid image"}]
     }
     ```
 
@@ -131,10 +142,10 @@
   - Returns job status, execution duration, candidate matches, retry count, and error logs if failed.
 
 - `POST /api/v1/jobs/{job_id}/retry`
-  - Re-enqueues a failed or unidentified job for re-processing.
+  - Re-enqueues an eligible failed, unidentified, or awaiting-identification job for re-processing.
   - `GET /api/v1/jobs` also auto-retries a failed job whose `error_message`
     matches a retryable pattern (retired model, provider outage, rate limit) as
-    long as `retry_count < max_retries`. Authentication/configuration failures
+    long as `retry_count < max_retries` and the retry backoff has elapsed. The Python worker schedules eligible failures with backoff separately. Authentication/configuration failures
     (invalid or missing `GEMINI_API_KEY`) are never auto-retried, because only a
     human can clear them.
   - Re-processing a screenshot never overwrites an item the user already
@@ -163,6 +174,7 @@
 
 ### 2.5. Library Items & Associations
 - `GET /api/v1/library`
+  - Each item includes the latest linked `processing_status` (or `null` without a job). This is independent of human verification.
   - Query params: `content_type` (`book`, `movie`, `tv_show`, `youtube_video`, `documentary`, `podcast`, `course`, `article`, `newsletter`, `other`), `subcategory` (filter by category/topic, e.g. `Psychology`, `Habits`), `consumption_status`, `verification_status` (`unverified`, `needs_review`, `auto_accepted`, `verified`, `manual_entry`), `search` (matches title, creator, subcategory, genre and overview), `sort_by` (`created_at`, `updated_at`, `title`, `user_rating`, `release_year`; unknown columns fall back to `created_at`), `sort_order` (`asc`, `desc`), `limit`, `offset`.
   - Response `200 OK`:
     ```json
@@ -179,6 +191,7 @@
           "consumption_status": "consuming",
           "release_year": 2017,
           "cover_image_url": "https://...",
+          "processing_status": "identified",
           "user_rating": 9.5,
           "created_at": "2026-11-13T12:00:00Z",
           "updated_at": "2026-11-13T12:30:00Z"
@@ -431,3 +444,62 @@
       ]
     }
     ```
+## News and Briefings (FastAPI)
+
+All routes below are under `/api/v1/news` and require an authenticated
+account. News data does not appear in the media Library or in Intelligence.
+
+| Route | Behavior |
+| --- | --- |
+| GET `/articles` | Lists the account's imported headlines, 20 per page. Accepts `q` (literal case-insensitive title search), `topic`, `region`, `saved_only` and one-based `page`. Returns `items`, `total`, `page` and feed `sources`. |
+| POST `/refresh` | Makes bounded requests to the configured public feeds and returns `sources`. The request takes no feed URL. Each account may refresh a source once per 15 minutes; busy or repeated requests return 429. |
+| PUT `/articles/{id}/saved` | Sets the current account's saved flag to the JSON boolean `saved` and returns the updated headline. Missing or foreign IDs return 404. |
+| POST `/briefings` | Stores a snapshot of up to five latest headlines for optional `q`, `topic` and `region`; returns 201 with its articles. A filter with no matching headlines returns 422. |
+| GET `/briefings` | Lists stored briefing metadata, latest first, 20 per page with `items`, `total` and `page`. |
+| GET `/briefings/{id}` | Returns the account's original briefing metadata and its stored article citations. Missing and foreign IDs return 404. |
+
+Article metadata consists of the title, canonical source link, publisher,
+topic, region, optional publication time and saved status. Feed states are
+`not_fetched`, `fresh`, `stale`, and `failed`, with each source's topic,
+region and time of the last completed check. A successful check without a dated headline from the last
+14 days is stale, including an empty feed. A failed check leaves cached
+headlines available.
+
+## Automations and Notifications (FastAPI)
+
+Automations are persisted rules owned by the signed-in account. Creating a
+rule is the only way a scheduled action is enabled: nothing runs on a timer
+until a rule exists, and pausing a rule stops it until the owner resumes it.
+
+| Route | Behavior |
+| --- | --- |
+| GET `/automations/rules` | Lists rules, newest first, 20 per page with `items`, `total`, `page`. Each rule carries `next_run_at` (null while paused) and its most recent `last_run`. |
+| POST `/automations/rules` | Creates a rule from `kind`, `schedule`, `timezone`, optional `params` (`q`, `topic`, `region`) and `enabled`. Returns 201. |
+| PATCH `/automations/rules/{id}` | Changes `schedule`, `timezone`, `params` or `enabled`. Any change moves the next run after the change, so editing never backfills missed slots. |
+| DELETE `/automations/rules/{id}` | Deletes the rule and its run history. Returns 204. |
+| GET `/automations/rules/{id}/runs` | Lists run history, newest slot first, 20 per page. |
+| GET `/notifications` | Lists in-app notifications newest first, 20 per page, with `total`, `unread_count` and an optional `unread_only` filter. |
+| POST `/notifications/{id}/read` | Marks one notification read; repeating it keeps the original read time. |
+| POST `/notifications/read-all` | Marks every unread notification read and returns `updated`. |
+| DELETE `/notifications` | Removes the account's notifications and returns `deleted`. |
+| GET `/settings` | Returns `preferences.notifications.briefings` and `.topic_alerts`. |
+| PUT `/settings` | Replaces those two booleans; unknown fields are rejected with 422. |
+| DELETE `/news/briefings` | Deletes the account's stored briefings and returns `deleted`. |
+| DELETE `/news/articles?include_saved=` | Deletes cached article metadata, keeping saved articles unless `include_saved=true`, and returns `deleted`. |
+
+A rule's `schedule` is `{"freq": "daily"|"weekly", "time": "HH:MM", "weekdays": [0-6]|null}`
+where 0 is Monday; `weekdays` is required for weekly and rejected for daily.
+`timezone` must be an IANA name. Runs are recorded with status `succeeded`,
+`failed` or `skipped`, and a `detail` that never includes provider or
+credential text. A `news_briefing` rule stores a snapshot briefing from up to
+five matching headlines; a `topic_alert` rule notifies about headlines first
+seen since its last successful run. A rule whose filters match nothing records
+`skipped` instead of creating empty output. Missed slots while the scheduler was
+stopped are recorded as skipped and only the latest due slot runs.
+
+## Scheduling runtime
+
+The persistent worker sweeps due rules every 30 seconds; the API never runs a
+schedule inline. Each claimed slot is unique per rule and scheduled instant, so
+two workers cannot run the same slot twice. A run interrupted by a restart is
+recorded as skipped when the worker recovers it.

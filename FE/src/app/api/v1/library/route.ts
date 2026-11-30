@@ -4,6 +4,9 @@ import { createAuthenticatedClient } from "@/lib/server/supabaseAdmin";
 import { buildMediaProxyUrl, redactInlineDataUrls } from "@/lib/server/storage";
 import { normalizeContentType, providerUrlFromMetadata, resolveDirectUrl, sanitizeExternalUrl } from "@/lib/server/linkResolver";
 import { isContentTypeConstraintError, withColumnFallback } from "@/lib/server/schemaFallback";
+import { isTextCapture, skipsGeneratedLink, textCaptureMaxBody, textCaptureMaxTitle } from "@/lib/textCapture";
+import { canPreviewSource } from "@/lib/sourceMedia";
+import { LibraryOrganizationError, parseLibraryOrganizationFilters, parseLibraryOrganizationPatch } from "@/lib/server/libraryOrganization";
 import crypto from "crypto";
 
 export async function GET(req: NextRequest) {
@@ -12,16 +15,30 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
   }
 
-  const db = createAuthenticatedClient(user.token);
-
   const { searchParams } = new URL(req.url);
   const contentType = searchParams.get("content_type");
   const subcategory = searchParams.get("subcategory");
   const consumptionStatus = searchParams.get("consumption_status");
   const verificationStatus = searchParams.get("verification_status");
-  const search = searchParams.get("search");
-  const limit = parseInt(searchParams.get("limit") || "50");
-  const offset = parseInt(searchParams.get("offset") || "0");
+  const search = searchParams.get("search")?.trim();
+  const rawLimit = searchParams.get("limit") ?? "20";
+  const rawOffset = searchParams.get("offset") ?? "0";
+  const limit = Number(rawLimit);
+  const offset = Number(rawOffset);
+  if (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 100) {
+    return NextResponse.json({ detail: "limit must be an integer between 1 and 100" }, { status: 422 });
+  }
+  if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(offset + (limit - 1))) {
+    return NextResponse.json({ detail: "offset must be a nonnegative integer within the safe range" }, { status: 422 });
+  }
+
+  let organization: ReturnType<typeof parseLibraryOrganizationFilters>;
+  try {
+    organization = parseLibraryOrganizationFilters(searchParams);
+  } catch (err: unknown) {
+    if (!(err instanceof LibraryOrganizationError)) throw err;
+    return NextResponse.json({ detail: err.message }, { status: 422 });
+  }
 
   // Sort column/direction come from the client, so whitelist both. An unknown
   // column would otherwise make PostgREST reject the whole request.
@@ -41,42 +58,76 @@ export async function GET(req: NextRequest) {
   ).toLowerCase();
   const ascending = requestedOrder === "asc";
 
-  let query = db
-    .from("library_items")
-    .select("*, item_sources(*, source_assets(*))", { count: "exact" })
-    .eq("user_id", user.id)
-    .order(sortBy, { ascending, nullsFirst: false })
-    // Stable tiebreaker so paging never repeats or skips a row.
-    .order("created_at", { ascending: false });
+  const db = createAuthenticatedClient(user.token);
+  const selectMatches = (head = false) => {
+    let matches = db
+      .from("library_items")
+      .select("*, item_sources(*, source_assets(*, processing_jobs(status, created_at)))", { count: "exact", head })
+      .eq("user_id", user.id)
+      .eq("archived", organization.archived);
+    if (organization.favorite !== undefined) matches = matches.eq("favorite", organization.favorite);
+    if (organization.tag !== undefined) matches = matches.contains("tags", JSON.stringify([organization.tag]));
+    if (organization.collection !== undefined) matches = matches.contains("collections", JSON.stringify([organization.collection]));
+    if (contentType) matches = matches.eq("content_type", contentType);
+    if (subcategory) matches = matches.eq("subcategory", subcategory);
+    if (consumptionStatus) matches = matches.eq("consumption_status", consumptionStatus);
+    if (verificationStatus) matches = matches.eq("verification_status", verificationStatus);
+    if (search) {
+      const literal = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const operand = '"' + literal.replace(/["\\]/g, "\\$&") + '"';
+      matches = matches.or(
+        ["title", "creator", "subcategory", "genre", "overview"]
+          .map((field) => field + ".imatch." + operand)
+          .join(",")
+      );
+    }
+    return matches;
+  };
 
-  if (contentType) query = query.eq("content_type", contentType);
-  if (subcategory) query = query.eq("subcategory", subcategory);
-  if (consumptionStatus) query = query.eq("consumption_status", consumptionStatus);
-  if (verificationStatus) query = query.eq("verification_status", verificationStatus);
+  let query = selectMatches()
+    .eq("item_sources.source_assets.processing_jobs.user_id", user.id)
+    .order("created_at", { referencedTable: "item_sources.source_assets.processing_jobs", ascending: false })
+    .order("id", { referencedTable: "item_sources.source_assets.processing_jobs", ascending: false })
+    .limit(1, { referencedTable: "item_sources.source_assets.processing_jobs" })
+    .order(sortBy, { ascending, nullsFirst: false });
+  if (sortBy !== "created_at") query = query.order("created_at", { ascending: false });
+  query = query.order("id", { ascending: false });
 
-  // Match across the fields a user actually types into the header search.
-  // Strip PostgREST filter delimiters so the term cannot break the or() syntax.
-  const term = (search || "").replace(/[(),%*]/g, " ").trim();
-  if (term) {
-    query = query.or(
-      ["title", "creator", "subcategory", "genre", "overview"]
-        .map((field) => `${field}.ilike.%${term}%`)
-        .join(",")
-    );
+  const { data: items, error, count } = await query.range(offset, offset + (limit - 1));
+
+  if (offset > 0 && error?.code === "PGRST103") {
+    const result = await selectMatches(true);
+    if (result.error) {
+      console.error("[Library] List failed", result.error.code ?? "unknown");
+      return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
+    }
+    return NextResponse.json({ total: result.count ?? 0, items: [] });
   }
 
-  const { data: items, error, count } = await query.range(offset, offset + limit - 1);
-
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   const enriched = await Promise.all(
     (items || []).map(async (item) => {
       const firstSource = item.item_sources?.[0]?.source_assets;
+      type JobSummary = { status: string; created_at: string };
+      let latestJob: JobSummary | undefined;
+      const sources = item.item_sources?.map((link: Record<string, unknown> & {
+        source_assets: (Record<string, unknown> & { processing_jobs?: JobSummary[] }) | null;
+      }) => {
+        if (!link.source_assets) return link;
+        const { processing_jobs, ...asset } = link.source_assets;
+        const job = processing_jobs?.[0];
+        if (job && (!latestJob || Date.parse(job.created_at) > Date.parse(latestJob.created_at))) {
+          latestJob = job;
+        }
+        return { ...link, source_assets: asset };
+      });
       // Serve screenshots through the authenticated media proxy instead of
       // embedding multi-megabyte base64 payloads in the list response.
-      const screenshotUrl = firstSource?.id
+      const screenshotUrl = firstSource?.id && canPreviewSource(firstSource.mime_type)
         ? buildMediaProxyUrl(firstSource.id, "original")
         : null;
 
@@ -87,7 +138,7 @@ export async function GET(req: NextRequest) {
         | undefined;
       const directUrl =
         item.direct_url ||
-        resolveDirectUrl({
+        (skipsGeneratedLink(contentType, item.subcategory ?? mediamind?.subcategory) ? null : resolveDirectUrl({
           title: item.title,
           creator: item.creator,
           contentType,
@@ -96,10 +147,12 @@ export async function GET(req: NextRequest) {
             mediamind?.direct_url || providerUrlFromMetadata(providerMetadata),
           providerName: item.external_provider,
           externalId: item.external_id,
-        });
+        }));
 
       return {
         ...item,
+        item_sources: sources,
+        processing_status: latestJob?.status ?? null,
         content_type: contentType,
         subcategory: item.subcategory ?? mediamind?.subcategory ?? null,
         direct_url: directUrl,
@@ -109,7 +162,7 @@ export async function GET(req: NextRequest) {
   );
 
   return NextResponse.json({
-    total: count || enriched.length,
+    total: count ?? enriched.length,
     items: redactInlineDataUrls(enriched),
   });
 }
@@ -124,6 +177,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
+    const organization = parseLibraryOrganizationPatch(body);
 
     // Whitelist user-editable fields. Never spread an untrusted body into an
     // insert: it could target ownership or provider columns.
@@ -164,6 +218,13 @@ export async function POST(req: NextRequest) {
     } else {
       values.content_type = "other";
     }
+    const textNote = isTextCapture(values.content_type, values.subcategory);
+    if (textNote && (
+      title.length > textCaptureMaxTitle || typeof values.overview !== "string" ||
+      !values.overview.trim() || values.overview.length > textCaptureMaxBody
+    )) {
+      return NextResponse.json({ detail: "Text notes need a title (1–160 characters) and text (1–12,000 characters)" }, { status: 422 });
+    }
     if (typeof values.direct_url === "string") {
       values.direct_url = sanitizeExternalUrl(values.direct_url) || null;
     }
@@ -181,7 +242,7 @@ export async function POST(req: NextRequest) {
       withColumnFallback(
         insertPayload,
         (candidatePayload) =>
-          db.from("library_items").insert(candidatePayload).select("*").single(),
+          db.from("library_items").insert({ ...candidatePayload, ...organization }).select("*").single(),
         "library_items insert (manual entry)"
       );
 
@@ -196,7 +257,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (result.error) {
-      return NextResponse.json({ detail: result.error.message }, { status: 500 });
+      console.error("[Library] Create failed", result.error.code ?? "unknown");
+      return NextResponse.json({ detail: "Could not save this item. Please try again." }, { status: 500 });
     }
 
     const created = result.data as Record<string, unknown> & {
@@ -210,12 +272,12 @@ export async function POST(req: NextRequest) {
     const contentType = normalizeContentType(created.content_type);
     const directUrl =
       created.direct_url ||
-      resolveDirectUrl({
+      (skipsGeneratedLink(contentType, created.subcategory) ? null : resolveDirectUrl({
         title: created.title || title,
         creator: created.creator,
         contentType,
         releaseYear: created.release_year,
-      });
+      }));
 
     return NextResponse.json(
       {
@@ -228,8 +290,12 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err: unknown) {
+    if (err instanceof LibraryOrganizationError) {
+      return NextResponse.json({ detail: err.message }, { status: 422 });
+    }
+    console.error("[Library] Create failed", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
-      { detail: err instanceof Error ? err.message : "Create failed" },
+      { detail: "Could not save this item. Check the details and try again." },
       { status: 400 }
     );
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin, createAuthenticatedClient } from "@/lib/server/supabaseAdmin";
 import { verifyAccessToken } from "@/lib/server/auth";
+import { canPreviewSource } from "@/lib/sourceMedia";
 import {
   getStorageBucket,
   isInlineDataUrl,
@@ -89,7 +90,7 @@ export async function GET(
 
   if (isInlineDataUrl(storagePath)) {
     const parsed = parseDataUrl(storagePath);
-    if (!parsed) {
+    if (!parsed || !canPreviewSource(parsed.mimeType)) {
       return NextResponse.json({ detail: "Stored image is invalid" }, { status: 422 });
     }
     return new NextResponse(new Uint8Array(parsed.buffer), {
@@ -97,7 +98,7 @@ export async function GET(
       headers: {
         "Content-Type": parsed.mimeType,
         "Content-Length": String(parsed.buffer.length),
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -106,13 +107,17 @@ export async function GET(
   // Signing a private object requires a privileged client; ownership was
   // already enforced by the query above, so the service role cannot leak
   // another user's file here.
-  // Stream the object back instead of redirecting to a signed URL. The
-  // redirect cost a second round trip for every screenshot and produced a new,
-  // unchanging-per-hour URL for the browser to re-download; a stable response
-  // with a long private cache makes repeat views free.
+  const objectKey = normalizeStoragePath(storagePath, bucket);
+  const parts = objectKey.split("/");
+  if (bucket !== "screenshots" && parts[0] === "screenshots") parts.shift();
+  if (parts.some((part) => !/^[A-Za-z0-9_.-]+$/.test(part) || part === "." || part === "..") ||
+      parts[0] !== authUser.id ||
+      (kind === "crop" ? parts.length !== 3 || parts[1] !== "derivatives" : parts.length !== 2)) {
+    return NextResponse.json({ detail: "Screenshot not found" }, { status: 404 });
+  }
   const { data: fileData, error: downloadError } = await getSupabaseAdmin().storage
     .from(bucket)
-    .download(normalizeStoragePath(storagePath, bucket));
+    .download(objectKey);
 
   if (downloadError || !fileData) {
     return NextResponse.json(
@@ -122,12 +127,14 @@ export async function GET(
   }
 
   const body = new Uint8Array(await fileData.arrayBuffer());
+  const preview = canPreviewSource(mimeType);
   return new NextResponse(body, {
     status: 200,
     headers: {
-      "Content-Type": mimeType,
+      "Content-Type": preview ? mimeType : "application/octet-stream",
+      ...(preview ? {} : { "Content-Disposition": "attachment" }),
       "Content-Length": String(body.length),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import { UploadCloud, X, CheckCircle2, AlertCircle, FileText, Loader2, ClipboardPaste } from "lucide-react";
-import { uploadScreenshotFiles } from "@/lib/api";
+import { uploadScreenshotFiles, UploadRequestError, type UploadFileError } from "@/lib/api";
+import { ModalShell } from "@/components/ui/ConfirmModal";
 
 // Must match the upload route's actual limits, otherwise the client lets through
 // files the server is guaranteed to reject.
@@ -36,19 +37,22 @@ interface QuickUploadModalProps {
 }
 
 export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUploadModalProps) {
+  const titleId = useId();
+  const fileHintId = useId();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [uploadSummary, setUploadSummary] = useState<{
-    newCount: number;
-    duplicateCount: number;
-  } | null>(null);
+  const [uploaded, setUploaded] = useState<Awaited<ReturnType<typeof uploadScreenshotFiles>>["assets"]>([]);
+  const [fileErrors, setFileErrors] = useState<UploadFileError[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const hasAcceptedUploads = useRef(false);
+  const duplicateCount = uploaded.filter((asset) => asset.is_duplicate).length;
+  const newCount = uploaded.length - duplicateCount;
 
   // Validate locally so oversized/unsupported files produce an immediate,
   // specific message instead of an opaque server error after uploading.
   const addFiles = useCallback((incoming: File[]) => {
-    if (incoming.length === 0) return;
+    if (isUploading || incoming.length === 0) return;
     const rejections: string[] = [];
     const accepted: File[] = [];
     for (const file of incoming) {
@@ -70,7 +74,7 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
       return merged;
     });
     setError(rejections.length > 0 ? rejections.join(" · ") : null);
-  }, []);
+  }, [isUploading]);
 
   // Screenshots are usually pasted, not dragged. Listen while the modal is open
   // so Ctrl+V from the clipboard adds an image directly.
@@ -94,20 +98,13 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
     if (isUploading) return;
     setSelectedFiles([]);
     setError(null);
-    setUploadSummary(null);
+    setUploaded([]);
+    setFileErrors([]);
+    const shouldNotify = hasAcceptedUploads.current;
+    hasAcceptedUploads.current = false;
     onClose();
-  }, [isUploading, onClose]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isUploading) {
-        closeAndReset();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, isUploading, closeAndReset]);
+    if (shouldNotify) onUploadSuccess();
+  }, [isUploading, onClose, onUploadSuccess]);
 
   if (!isOpen) return null;
 
@@ -130,48 +127,39 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
     if (selectedFiles.length === 0) return;
     setIsUploading(true);
     setError(null);
+    setUploaded([]);
+    setFileErrors([]);
 
     try {
       const res = await uploadScreenshotFiles(selectedFiles);
-      const duplicateCount = (res.assets || []).filter((a) => a.is_duplicate).length;
-      const newCount = Math.max(0, (res.assets?.length ?? res.total_count) - duplicateCount);
-      setUploadSummary({ newCount, duplicateCount });
+      setUploaded(res.assets);
+      setFileErrors(res.errors ?? []);
       setSelectedFiles([]);
-      setTimeout(() => {
-        onUploadSuccess();
-        setUploadSummary(null);
-        onClose();
-      }, 1500);
+      if (res.assets.length > 0) hasAcceptedUploads.current = true;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Upload failed";
-      setError(msg);
+      if (err instanceof UploadRequestError && err.fileErrors.length > 0) {
+        setFileErrors(err.fileErrors);
+      } else {
+        setError(err instanceof Error ? err.message : "Upload failed");
+      }
     } finally {
       setIsUploading(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 backdrop-blur-sm p-4 animate-in fade-in"
-      onClick={closeAndReset}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Add Screenshot to Library"
-        className="relative w-full max-w-lg rounded-3xl border border-stone-200 bg-white p-6 shadow-2xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalShell labelledBy={titleId} className="max-w-lg" onClose={closeAndReset}>
+      <div className="space-y-5 p-5 sm:p-7">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-amber-100 text-amber-800">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-3">
+            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800">
               <UploadCloud className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-bold text-lg text-stone-900">Add Screenshot to Library</h3>
-              <p className="text-xs text-stone-500 font-medium">
-                Book, YouTube video, movie, or course
+              <h2 id={titleId} className="text-xl font-semibold leading-tight tracking-tight text-stone-900">Add Screenshot to Library</h2>
+              <p className="mt-1 text-sm text-stone-600">
+                Upload one screenshot or a batch for review.
               </p>
             </div>
           </div>
@@ -180,7 +168,7 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
             onClick={closeAndReset}
             disabled={isUploading}
             aria-label="Close upload modal"
-            className="p-1 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="grid size-10 shrink-0 place-items-center rounded-xl text-stone-600 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-40"
           >
             <X className="h-5 w-5" />
           </button>
@@ -190,26 +178,31 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
         <div
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-          className="cursor-pointer border-2 border-dashed border-amber-300 hover:border-amber-500 hover:bg-amber-50/40 rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-colors bg-[#FAF8F5]"
+          className="flex flex-col items-center rounded-2xl border border-dashed border-amber-300 bg-amber-50 px-3 pb-4 text-center sm:px-6"
         >
           <input
             ref={fileInputRef}
             type="file"
             multiple
+            disabled={isUploading}
             accept={ACCEPT_ATTRIBUTE}
             className="hidden"
             onChange={handleFileChange}
           />
-          <div className="p-3.5 rounded-2xl bg-amber-100 text-amber-700 mb-2">
-            <UploadCloud className="h-7 w-7" />
-          </div>
-          <p className="text-sm font-bold text-stone-900">
-            Click to browse, drop, or paste a screenshot
-          </p>
-          <p className="text-xs text-stone-500 mt-1 flex items-center justify-center gap-1">
-            <ClipboardPaste className="h-3.5 w-3.5" />
-            Press Ctrl/Cmd+V to paste · PNG, JPG, WebP, AVIF, HEIC, GIF, BMP · max 15 MB
+          <button
+            type="button"
+            disabled={isUploading}
+            data-initial-focus
+            aria-describedby={fileHintId}
+            onClick={() => fileInputRef.current?.click()}
+            className="my-2 flex w-full flex-col items-center gap-2 rounded-xl px-3 py-4 text-sm font-semibold text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
+          >
+            <UploadCloud className="size-6" aria-hidden="true" />
+            Choose screenshots
+          </button>
+          <p id={fileHintId} className="flex items-start justify-center gap-1.5 text-xs leading-relaxed text-stone-600">
+            <ClipboardPaste className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            Drop files or paste with Ctrl/Cmd+V. PNG, JPG, WebP, AVIF, HEIC, GIF or BMP; max 15 MB each.
           </p>
         </div>
 
@@ -235,11 +228,12 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
                     </span>
                     <button
                       type="button"
+                      disabled={isUploading}
                       onClick={() =>
                         setSelectedFiles((prev) => prev.filter((_, idx) => idx !== i))
                       }
-                      title={`Remove ${f.name}`}
-                      className="p-0.5 rounded text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      aria-label={`Remove ${f.name}`}
+                      className="grid size-9 place-items-center rounded-lg text-stone-600 transition-colors hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -252,41 +246,55 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
 
         {/* Error Notification */}
         {error && (
-          <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold">
+          <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             <span className="break-words">{error}</span>
           </div>
         )}
 
+        {fileErrors.length > 0 && (
+          <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs">
+            <p className="font-bold">{fileErrors.length} screenshot{fileErrors.length === 1 ? "" : "s"} couldn’t be uploaded.</p>
+            <ul className="mt-1 max-h-24 overflow-y-auto space-y-1">
+              {fileErrors.map(({ file_name, error }, index) => (
+                <li key={index} className="break-words">{file_name}: {error}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Success Notification */}
-        {uploadSummary !== null && (
-          <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>
-              {uploadSummary.newCount === 0 && uploadSummary.duplicateCount > 0
-                ? `${uploadSummary.duplicateCount} duplicate screenshot${uploadSummary.duplicateCount > 1 ? "s" : ""} already in your vault.`
-                : uploadSummary.duplicateCount > 0
-                  ? `Added ${uploadSummary.newCount} new screenshot${uploadSummary.newCount > 1 ? "s" : ""} (${uploadSummary.duplicateCount} duplicate skipped). AI is analyzing now.`
-                  : `Added ${uploadSummary.newCount} screenshot${uploadSummary.newCount > 1 ? "s" : ""} directly to your Library! AI is analyzing now.`}
-            </span>
+        {uploaded.length > 0 && (
+          <div role="status" className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs">
+            <p className="flex items-center gap-2 font-bold">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              {newCount === 0
+                ? `${duplicateCount} duplicate screenshot${duplicateCount === 1 ? "" : "s"} already in your vault.`
+                : `Queued ${newCount} screenshot${newCount === 1 ? "" : "s"} for AI analysis.`}
+            </p>
+            <ul className="mt-1 max-h-24 overflow-y-auto space-y-1">
+              {uploaded.map(({ file_name, is_duplicate }, index) => (
+                <li key={index} className="break-words">{file_name}: {is_duplicate ? "Already uploaded" : "Queued"}</li>
+              ))}
+            </ul>
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2.5 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-stone-100 pt-4">
           <button
             type="button"
             onClick={closeAndReset}
             disabled={isUploading}
-            className="px-4 py-2 rounded-xl text-stone-600 hover:text-stone-900 text-xs font-bold transition-colors"
+            className="min-h-11 rounded-xl border border-stone-200 px-4 text-sm font-semibold text-stone-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
           >
-            Cancel
+            {uploaded.length > 0 || fileErrors.length > 0 ? "Done" : "Cancel"}
           </button>
           <button
             type="button"
             onClick={handleSubmit}
             disabled={selectedFiles.length === 0 || isUploading}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm active:scale-95 disabled:opacity-50"
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:opacity-50"
           >
             {isUploading ? (
               <>
@@ -299,6 +307,6 @@ export function QuickUploadModal({ isOpen, onClose, onUploadSuccess }: QuickUplo
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

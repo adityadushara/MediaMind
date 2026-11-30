@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import {
   Sparkles,
   X,
@@ -20,13 +20,26 @@ import {
 } from "lucide-react";
 import { askLibrary, createLibraryItem } from "@/lib/api";
 import { RAGQueryResponse, LibraryItem, CatalogSuggestion } from "@/types";
+import { ModalShell } from "@/components/ui/ConfirmModal";
 
 interface AskLibraryModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+function getWebUrl(value?: string | null): string | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+  } catch {
+    return;
+  }
+}
+
 export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
+  const titleId = useId();
+  const queryRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [response, setResponse] = useState<RAGQueryResponse | null>(null);
@@ -38,9 +51,10 @@ export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
 
   const handleAsk = async (textToAsk?: string) => {
     const q = (textToAsk || query).trim();
-    if (!q) return;
+    if (!q || isLoading) return;
 
     if (textToAsk) setQuery(textToAsk);
+    queryRef.current?.focus();
     setIsLoading(true);
     setError(null);
 
@@ -110,31 +124,33 @@ export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl bg-white border border-stone-200 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <ModalShell labelledBy={titleId} className="max-w-2xl" onClose={onClose}>
+      <div>
         {/* Header */}
-        <div className="p-6 border-b border-stone-200 flex items-center justify-between bg-stone-50/80">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-800">
+        <div className="flex items-start justify-between gap-2 border-b border-stone-100 px-5 py-5 sm:px-7">
+          <div className="flex items-start gap-3">
+            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-stone-900 text-lg">Ask Your Library</h3>
-              <p className="text-xs text-stone-500">
-                Natural language semantic search across all your saved screenshots & notes
+              <h2 id={titleId} className="text-xl font-semibold leading-tight tracking-tight text-stone-900">Ask Your Library</h2>
+              <p className="mt-1 text-sm text-stone-600">
+                Search your saved screenshots and notes in your own words.
               </p>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close library search"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors"
+            className="grid size-10 shrink-0 place-items-center rounded-xl text-stone-600 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-amber-600"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Query Input */}
-        <div className="p-6 border-b border-stone-100 bg-white space-y-3">
+        <div className="space-y-4 px-5 py-5 sm:px-7">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -143,17 +159,20 @@ export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
             className="relative flex items-center"
           >
             <input
+              ref={queryRef}
               type="text"
+              aria-label="Ask a question"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="e.g. 'What was that podcast on habit building I saved?'"
-              className="w-full bg-stone-50 border border-stone-200 rounded-2xl pl-4 pr-12 py-3 text-sm text-stone-900 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:bg-white shadow-inner font-medium"
-              autoFocus
+              className="w-full rounded-xl border border-stone-200 bg-stone-50 py-3 pl-3.5 pr-16 text-base text-stone-900 placeholder-stone-500 focus:border-amber-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 sm:pl-4 sm:text-sm"
+              data-initial-focus
             />
             <button
               type="submit"
+              aria-label="Search library"
               disabled={isLoading || !query.trim()}
-              className="absolute right-2 p-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-40 disabled:hover:bg-amber-600 transition-all cursor-pointer shadow-xs"
+              className="absolute right-1.5 grid size-9 place-items-center rounded-lg bg-amber-600 text-white transition-colors hover:bg-amber-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:opacity-40"
             >
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </button>
@@ -161,15 +180,15 @@ export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
 
           {/* Quick Suggestions */}
           {!response && !isLoading && (
-            <div className="space-y-1.5 pt-1">
-              <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider">Try asking:</span>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="space-y-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-stone-600">Try asking</span>
+              <div className="grid gap-2 sm:grid-cols-2">
                 {suggestions.map((s, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleAsk(s)}
-                    className="text-xs px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors cursor-pointer text-left font-medium"
+                    className="min-h-10 rounded-lg border border-stone-200 px-3 py-2 text-left text-sm font-medium text-stone-700 transition-colors hover:border-amber-200 hover:bg-amber-50 hover:text-amber-800 focus-visible:outline-2 focus-visible:outline-amber-600"
                   >
                     {s}
                   </button>
@@ -180,155 +199,166 @@ export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
         </div>
 
         {/* Results Area */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#FDFBF7]">
-          {isLoading && (
-            <div className="py-12 flex flex-col items-center justify-center space-y-3 text-stone-500">
-              <Loader2 className="h-8 w-8 animate-spin text-amber-700" />
-              <p className="text-sm font-semibold">Searching your library and generating grounded answer...</p>
-            </div>
-          )}
-
-          {error && (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
-              {error}
-            </div>
-          )}
-
-          {response && !isLoading && (
-            <div className="space-y-6">
-              {/* Answer Banner */}
-              <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-xs space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-stone-100">
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Answer
-                  </span>
-                </div>
-                <div className="text-sm text-stone-800 leading-relaxed whitespace-pre-line font-medium">
-                  {response.answer}
-                </div>
+        <p role="status" className="sr-only">
+          {isLoading ? "Searching your library" : response && !error ? "Library answer ready" : ""}
+        </p>
+        {(isLoading || error || response) && (
+          <section aria-label="Library search results" className="space-y-5 border-t border-stone-100 bg-stone-50 px-5 py-5 sm:px-7">
+            {isLoading && (
+              <div className="flex flex-col items-center justify-center gap-3 py-8 text-center text-stone-600">
+                <Loader2 className="h-8 w-8 animate-spin text-amber-700" />
+                <p className="text-sm font-semibold">Searching your library…</p>
               </div>
+            )}
 
-              {/* Not-in-library suggestions: answer + save + open */}
-              {response.suggestions && response.suggestions.length > 0 && (
-                <div className="space-y-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                    Not in your library yet
-                  </span>
-                  {response.suggestions.map((suggestion) => {
-                    const saved =
-                      savedTitles.includes(suggestion.title) || savingTitle === suggestion.title;
-                    return (
-                      <div
-                        key={suggestion.title}
-                        className="bg-white rounded-2xl border border-amber-200 p-4 shadow-xs space-y-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-amber-800">
-                            {getTypeIcon(suggestion.content_type)}
-                            <span>{suggestion.content_type.replace(/_/g, " ")}</span>
-                            {suggestion.release_year && (
-                              <span className="text-stone-500 font-semibold normal-case">
-                                · {suggestion.release_year}
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="font-bold text-stone-900 text-sm">{suggestion.title}</h4>
-                          {suggestion.creator && (
-                            <p className="text-xs text-stone-600">by {suggestion.creator}</p>
-                          )}
-                          {suggestion.rationale && (
-                            <p className="text-xs text-stone-500 leading-snug">
-                              {suggestion.rationale}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleSaveSuggestion(suggestion)}
-                            disabled={saved || savingTitle !== null}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                          >
-                            {savingTitle === suggestion.title ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Plus className="h-3.5 w-3.5" />
-                            )}
-                            <span>
-                              {savedTitles.includes(suggestion.title)
-                                ? "Added to library"
-                                : savingTitle === suggestion.title
-                                  ? "Adding..."
-                                  : "Add to library"}
-                            </span>
-                          </button>
-                          <a
-                            href={suggestion.direct_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-300 hover:bg-stone-50 text-stone-800 text-xs font-bold transition-colors"
-                          >
-                            <span>{suggestion.link_is_search ? "Search the web" : "Open link"}</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+            {error && (
+              <div role="alert" className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+                {error}
+              </div>
+            )}
 
-              {/* Matched Media Cards */}
-              {response.matched_items && response.matched_items.length > 0 && (
-                <div className="space-y-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                    Matched Library Items ({response.matched_items.length})
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {response.matched_items.map((item: LibraryItem) => (
-                      <div
-                        key={item.id}
-                        className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3 flex flex-col justify-between"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-[10px] font-bold text-stone-700 uppercase">
-                              {getTypeIcon(item.content_type)}
-                              <span>{item.content_type.replace("_", " ")}</span>
-                            </span>
-                            {item.subcategory && (
-                              <span className="text-[10px] font-semibold text-stone-500">
-                                {item.subcategory}
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="font-bold text-stone-900 text-sm line-clamp-1">{item.title}</h4>
-                          {item.creator && (
-                            <p className="text-xs text-stone-600 line-clamp-1">by {item.creator}</p>
-                          )}
-                        </div>
-
-                        {item.direct_url && (
-                          <a
-                            href={item.direct_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-colors cursor-pointer"
-                          >
-                            <span>Open Direct Link</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        )}
-                      </div>
-                    ))}
+            {response && !isLoading && (
+              <div className="space-y-6">
+                {/* Answer Banner */}
+                <div className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5">
+                  <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+                    <span className="text-xs font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Answer
+                    </span>
                   </div>
+                  <p className="text-sm text-stone-800 leading-relaxed whitespace-pre-line wrap-anywhere font-medium">
+                    {response.answer}
+                  </p>
                 </div>
-              )}
-            </div>
-          )}
-        </div>
+
+                {/* Not-in-library suggestions: answer + save + open */}
+                {response.suggestions && response.suggestions.length > 0 && (
+                  <div className="space-y-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                      Not in your library yet
+                    </span>
+                    {response.suggestions.map((suggestion) => {
+                      const directUrl = getWebUrl(suggestion.direct_url);
+                      const saved =
+                        savedTitles.includes(suggestion.title) || savingTitle === suggestion.title;
+                      return (
+                        <div
+                          key={suggestion.title}
+                          className="bg-white rounded-2xl border border-amber-200 p-4 shadow-xs space-y-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-amber-800">
+                              {getTypeIcon(suggestion.content_type)}
+                              <span>{suggestion.content_type.replace(/_/g, " ")}</span>
+                              {suggestion.release_year && (
+                                <span className="text-stone-500 font-semibold normal-case">
+                                  · {suggestion.release_year}
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="font-bold text-stone-900 text-sm">{suggestion.title}</h4>
+                            {suggestion.creator && (
+                              <p className="text-xs text-stone-600">by {suggestion.creator}</p>
+                            )}
+                            {suggestion.rationale && (
+                              <p className="text-xs text-stone-500 leading-snug">
+                                {suggestion.rationale}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveSuggestion(suggestion)}
+                              disabled={saved || savingTitle !== null}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              {savingTitle === suggestion.title ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Plus className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {savedTitles.includes(suggestion.title)
+                                  ? "Added to library"
+                                  : savingTitle === suggestion.title
+                                    ? "Adding..."
+                                    : "Add to library"}
+                              </span>
+                            </button>
+                            {directUrl && (
+                              <a
+                                href={directUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-300 hover:bg-stone-50 text-stone-800 text-xs font-bold transition-colors"
+                              >
+                                <span>{suggestion.link_is_search ? "Search the web" : "Open link"}</span>
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Matched Media Cards */}
+                {response.matched_items && response.matched_items.length > 0 && (
+                  <div className="space-y-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                      Matched Library Items ({response.matched_items.length})
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {response.matched_items.map((item: LibraryItem) => {
+                        const directUrl = getWebUrl(item.direct_url);
+                        return (
+                          <div
+                            key={item.id}
+                            className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3 flex flex-col justify-between"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-[10px] font-bold text-stone-700 uppercase">
+                                  {getTypeIcon(item.content_type)}
+                                  <span>{item.content_type.replace("_", " ")}</span>
+                                </span>
+                                {item.subcategory && (
+                                  <span className="text-[10px] font-semibold text-stone-500">
+                                    {item.subcategory}
+                                  </span>
+                                )}
+                              </div>
+                              <h4 className="font-bold text-stone-900 text-sm line-clamp-1">{item.title}</h4>
+                              {item.creator && (
+                                <p className="text-xs text-stone-600 line-clamp-1">by {item.creator}</p>
+                              )}
+                            </div>
+
+                            {directUrl && (
+                              <a
+                                href={directUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-colors cursor-pointer"
+                              >
+                                <span>Open Direct Link</span>
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

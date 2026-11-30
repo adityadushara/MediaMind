@@ -1,7 +1,72 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useLayoutEffect, useId, useRef } from "react";
 import { AlertTriangle, Trash2, X, Loader2, Unlink } from "lucide-react";
+import { twMerge } from "tailwind-merge";
+
+let activeDialogs = 0;
+let previousOverflow = "";
+
+export function ModalShell({
+  onClose,
+  labelledBy,
+  describedBy,
+  className,
+  children,
+}: {
+  onClose: () => void;
+  labelledBy: string;
+  describedBy?: string;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const opener = document.activeElement;
+    if (activeDialogs++ === 0) {
+      previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+
+    return () => {
+      const shouldRestoreFocus = dialog.contains(document.activeElement) || document.activeElement === document.body;
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+      if (--activeDialogs === 0) document.body.style.overflow = previousOverflow;
+      if (shouldRestoreFocus && opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-modal="true"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className={twMerge("m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] overflow-auto overscroll-contain rounded-[1.5rem] border border-stone-200 bg-white text-stone-900 shadow-2xl backdrop:bg-stone-950/55 backdrop:backdrop-blur-sm sm:max-h-[calc(100dvh-3rem)]", className)}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
 
 export interface ConfirmModalProps {
   isOpen: boolean;
@@ -28,28 +93,8 @@ export function ConfirmModal({
   icon = "trash",
   isLoading = false,
 }: ConfirmModalProps) {
-  // Lock body scroll when modal is active
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
-    return () => {
-      document.body.style.overflow = "auto";
-    };
-  }, [isOpen]);
-
-  // Handle escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen && !isLoading) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isLoading, onClose]);
+  const titleId = useId();
+  const descriptionId = useId();
 
   if (!isOpen) return null;
 
@@ -64,25 +109,21 @@ export function ConfirmModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={() => {
+    <ModalShell
+      labelledBy={titleId}
+      describedBy={descriptionId}
+      className="max-w-md"
+      onClose={() => {
         if (!isLoading) onClose();
       }}
     >
-      <div
-        className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden animate-in zoom-in-95 duration-150"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="relative">
         {/* Close button */}
         <button
           type="button"
           onClick={onClose}
           disabled={isLoading}
-          className="absolute top-4 right-4 p-1.5 rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors disabled:opacity-50 cursor-pointer"
+          className="absolute right-4 top-4 grid size-10 place-items-center rounded-xl text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
           aria-label="Close dialog"
         >
           <X className="h-4 w-4" />
@@ -90,7 +131,7 @@ export function ConfirmModal({
 
         <div className="p-6 md:p-7">
           {/* Header with Icon Badge */}
-          <div className="flex items-center gap-3.5 mb-4">
+          <div className="mb-4 flex items-center gap-3.5 pr-9">
             <div
               className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
                 variant === "danger"
@@ -104,8 +145,8 @@ export function ConfirmModal({
             </div>
             <div>
               <h3
-                id="confirm-modal-title"
-                className="text-base font-bold text-stone-900 leading-snug"
+                id={titleId}
+                className="text-xl font-semibold leading-tight tracking-tight text-stone-900"
               >
                 {title}
               </h3>
@@ -116,17 +157,18 @@ export function ConfirmModal({
           </div>
 
           {/* Description */}
-          <div className="text-xs md:text-sm text-stone-600 leading-relaxed mb-6">
+          <div id={descriptionId} className="mb-6 text-sm leading-relaxed text-stone-600">
             {description}
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-stone-100">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-stone-100 pt-4">
             <button
               type="button"
               onClick={onClose}
               disabled={isLoading}
-              className="px-4 py-2.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50 active:bg-stone-100 transition-colors disabled:opacity-50 cursor-pointer"
+              data-initial-focus
+              className="min-h-11 rounded-xl border border-stone-200 px-4 text-sm font-semibold text-stone-700 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
             >
               {cancelText}
             </button>
@@ -135,12 +177,10 @@ export function ConfirmModal({
               type="button"
               onClick={onConfirm}
               disabled={isLoading}
-              className={`px-5 py-2.5 rounded-xl text-xs font-semibold text-white shadow-xs transition-all active:scale-98 disabled:opacity-60 cursor-pointer flex items-center gap-2 ${
+              className={`flex min-h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:opacity-60 ${
                 variant === "danger"
                   ? "bg-rose-600 hover:bg-rose-700 shadow-rose-600/20"
-                  : variant === "warning"
-                  ? "bg-amber-600 hover:bg-amber-700 shadow-amber-600/20"
-                  : "bg-stone-900 hover:bg-stone-800"
+                  : "bg-amber-600 hover:bg-amber-700"
               }`}
             >
               {isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -149,6 +189,6 @@ export function ConfirmModal({
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

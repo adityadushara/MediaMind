@@ -1,34 +1,22 @@
 import { getSupabaseAdmin } from "./supabaseAdmin";
-import {
-  getConfiguredModel,
-  getModelCandidates,
-  getEmbeddingModel,
-  getApiKey,
-} from "./geminiModels";
+import { getApiKey } from "./geminiModels";
 import { getStorageBucket } from "./storage";
 import { missingColumnFromError } from "./schemaFallback";
 
+/**
+ * Public health payload. Internal names (models, bucket, migration columns) stay
+ * in server logs so an anonymous caller learns only whether the app is healthy.
+ */
 export interface HealthReport {
   status: "healthy" | "degraded";
   version: string;
-  environment: string;
   database: "connected" | "error";
   storage: "available" | "unavailable" | "unknown";
-  schema: {
-    pending_columns: string[];
-  };
-  ai: {
-    configured: boolean;
-    model: string;
-    fallback_models: string[];
-    embedding_model: string;
-  };
-  bucket: string;
-  checks: Record<string, string>;
+  ai: { configured: boolean };
+  schema: { pending: boolean };
 }
 
 export async function buildHealthReport(): Promise<HealthReport> {
-  const checks: Record<string, string> = {};
 
   let database: HealthReport["database"] = "connected";
   try {
@@ -38,13 +26,12 @@ export async function buildHealthReport(): Promise<HealthReport> {
       .limit(1);
     if (error) {
       database = "error";
-      checks.database = error.message;
+      console.error("Health database check failed", error.code ?? "unknown");
     } else {
-      checks.database = "ok";
     }
   } catch (err) {
     database = "error";
-    checks.database = err instanceof Error ? err.message : String(err);
+    console.error("Health database check failed", err instanceof Error ? err.name : "unknown");
   }
 
   let storage: HealthReport["storage"] = "unknown";
@@ -53,18 +40,15 @@ export async function buildHealthReport(): Promise<HealthReport> {
     const { error } = await getSupabaseAdmin().storage.getBucket(bucket);
     if (error) {
       storage = "unavailable";
-      checks.storage = error.message;
     } else {
       storage = "available";
-      checks.storage = "ok";
     }
   } catch (err) {
     storage = "unavailable";
-    checks.storage = err instanceof Error ? err.message : String(err);
+    console.error("Health storage check failed", err instanceof Error ? err.name : "unknown");
   }
 
   const aiConfigured = Boolean(getApiKey());
-  checks.ai = aiConfigured ? "configured" : "GEMINI_API_KEY missing";
 
   // Detect migrations that have not been applied to this database. The app
   // degrades gracefully, but the operator should know why some fields are only
@@ -89,31 +73,22 @@ export async function buildHealthReport(): Promise<HealthReport> {
       // Ignore probe failures; the main database check already reports them.
     }
   }
-  if (pendingColumns.length > 0) {
-    checks.schema = `pending migrations: ${pendingColumns.join(", ")}`;
-  } else {
-    checks.schema = "ok";
-  }
 
   const status: HealthReport["status"] =
     database === "connected" && aiConfigured && pendingColumns.length === 0
       ? "healthy"
       : "degraded";
 
+  if (pendingColumns.length > 0) {
+    console.warn(`[Health] Pending migrations for columns: ${pendingColumns.join(", ")}`);
+  }
+
   return {
     status,
     version: "1.1.0",
-    environment: process.env.VERCEL ? "vercel-serverless" : "local",
     database,
     storage,
-    bucket,
-    schema: { pending_columns: pendingColumns },
-    ai: {
-      configured: aiConfigured,
-      model: getConfiguredModel(),
-      fallback_models: getModelCandidates().slice(1),
-      embedding_model: getEmbeddingModel(),
-    },
-    checks,
+    ai: { configured: aiConfigured },
+    schema: { pending: pendingColumns.length > 0 },
   };
 }

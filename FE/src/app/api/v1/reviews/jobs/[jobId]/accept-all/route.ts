@@ -24,7 +24,8 @@ export async function POST(
     .neq("review_status", "accepted");
 
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   const createdItems: Array<Record<string, unknown>> = [];
@@ -35,9 +36,10 @@ export async function POST(
       const item = await acceptCandidate(db, user.id, candidate as CandidateRecord);
       if (item) createdItems.push(item);
     } catch (err: unknown) {
+      console.error("[Review] Accept-all failed for a candidate", err instanceof Error ? err.name : "unknown");
       failures.push({
         candidate_id: candidate.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: "This candidate could not be accepted. It stays in review; try again.",
       });
     }
   }

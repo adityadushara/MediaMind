@@ -1,6 +1,8 @@
 from datetime import datetime
-from typing import Optional, List, Dict, Any, Literal
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from typing import Annotated, Optional, List, Dict, Any, Literal
+from urllib.parse import urlsplit
+
+from pydantic import AfterValidator, BaseModel, Field, ConfigDict, StrictBool, field_validator, model_validator
 
 
 # Health Check
@@ -55,9 +57,15 @@ class AssetUploadResponse(BaseModel):
     library_item_id: Optional[str] = None
 
 
+class UploadFileError(BaseModel):
+    file_name: str
+    error: str
+
+
 class BatchUploadResponse(BaseModel):
     assets: List[AssetUploadResponse]
     total_count: int
+    errors: List[UploadFileError] = Field(default_factory=list)
 
 
 # Processing Job
@@ -135,7 +143,32 @@ ConsumptionStatus = Literal["want_to_consume", "consuming", "completed", "on_hol
 VerificationStatus = Literal["verified", "manual_entry", "auto_accepted"]
 
 
-class LibraryItemBase(BaseModel):
+def normalize_library_label(value: str) -> str:
+    normalized = " ".join(value.split()).lower()
+    if not 1 <= len(normalized) <= 48:
+        raise ValueError("Labels must be 1 to 48 characters after normalization")
+    return normalized
+
+
+def unique_library_labels(values: list[str]) -> list[str]:
+    labels = list(dict.fromkeys(values))
+    if len(labels) > 24:
+        raise ValueError("At most 24 unique labels are allowed per list")
+    return labels
+
+
+LibraryLabel = Annotated[str, AfterValidator(normalize_library_label)]
+LibraryLabels = Annotated[list[LibraryLabel], AfterValidator(unique_library_labels)]
+
+
+class LibraryItemOrganization(BaseModel):
+    favorite: StrictBool = False
+    archived: StrictBool = False
+    tags: LibraryLabels = Field(default_factory=list)
+    collections: LibraryLabels = Field(default_factory=list)
+
+
+class LibraryItemBase(LibraryItemOrganization):
     title: str = Field(..., min_length=1)
     creator: Optional[str] = None
     content_type: ContentType
@@ -164,7 +197,7 @@ class LibraryItemCreate(LibraryItemBase):
     source_asset_id: Optional[str] = None
 
 
-class LibraryItemUpdate(BaseModel):
+class LibraryItemUpdate(LibraryItemOrganization):
     title: Optional[str] = None
     creator: Optional[str] = None
     content_type: Optional[ContentType] = None
@@ -193,6 +226,7 @@ class LibraryItemResponse(LibraryItemBase):
     id: str
     user_id: str
     verification_status: str
+    processing_status: Optional[str] = None
     screenshot_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
@@ -212,13 +246,34 @@ class LinkedSourceAsset(BaseModel):
     created_at: datetime
 
 
+class ItemProcessingRun(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    source_asset_id: str
+    status: str
+    ai_model_name: str
+    prompt_version: str
+    created_at: datetime
+
+
 class LibraryItemDetailResponse(LibraryItemResponse):
     sources: List[LinkedSourceAsset] = Field(default_factory=list)
+    processing_history: List[ItemProcessingRun] = Field(default_factory=list)
 
 
 class LibraryItemListResponse(BaseModel):
     total: int
     items: List[LibraryItemResponse]
+
+
+class LibraryStatsResponse(BaseModel):
+    total: int = 0
+    by_status: dict[ConsumptionStatus, int] = Field(default_factory=lambda: {
+        "want_to_consume": 0, "consuming": 0, "completed": 0, "on_hold": 0, "dropped": 0,
+    })
+    needs_review: int = 0
+    unverified: int = 0
 
 
 class AssociateSourcePayload(BaseModel):
@@ -257,10 +312,28 @@ class BoundingBox(BaseModel):
         return self
 
 
+def validated_direct_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 2048:
+        raise ValueError("Direct URL is too long")
+    parts = urlsplit(cleaned)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Direct URL must be an http or https address")
+    return cleaned
+
+
 class GeminiCandidateOutput(BaseModel):
     content_type: ContentType = Field(default="other", description="Detected media type")
     subcategory: Optional[str] = Field(None, description="Topic or genre subcategory (e.g. Psychology, Habits, Money, Sci-Fi, Business, Tech, Tutorials, Philosophy)")
-    direct_url: Optional[str] = Field(None, description="Direct URL if visible in the screenshot or canonical web link")
+    direct_url: Optional[str] = Field(
+        None, description="Direct URL if visible in the screenshot or canonical web link"
+    )
+
+    _direct_url = field_validator("direct_url")(validated_direct_url)
     title: str = Field(..., min_length=1, max_length=500, description="Extracted title")
     creator: Optional[str] = Field(None, max_length=500, description="Author, director, channel, or creator")
     additional_creators: List[str] = Field(default_factory=list, description="Other contributors")

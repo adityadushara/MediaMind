@@ -13,14 +13,21 @@ except Exception:
 from sqlalchemy import text
 from app.core.config import settings
 from app.db.session import engine, Base
+from app.db.sqlite_schema import upgrade_sqlite_library
 import app.models.entities  # Ensure all SQLAlchemy models are registered
 from app.api.v1.health import router as health_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.assets import router as assets_router
+from app.api.v1.capture import router as capture_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.library import router as library_router
 from app.api.v1.reviews import router as reviews_router
 from app.api.v1.rag import router as rag_router
+from app.api.v1.intelligence import router as intelligence_router
+from app.api.v1.news import router as news_router
+from app.api.v1.notifications import router as notifications_router
+from app.api.v1.automations import router as automations_router
+from app.api.v1.settings import router as settings_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,6 +43,7 @@ async def lifespan(app: FastAPI):
     if settings.DATABASE_URL.startswith("sqlite"):
         logger.info("Initializing local SQLite database tables...")
         Base.metadata.create_all(bind=engine)
+        upgrade_sqlite_library(engine)
         try:
             with engine.connect() as conn:
                 for table_name, table in Base.metadata.tables.items():
@@ -63,14 +71,20 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="Backend API for MediaMind personal media library",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url="/docs" if settings.ENVIRONMENT == "development" else None,
+    redoc_url="/redoc" if settings.ENVIRONMENT == "development" else None,
+    openapi_url="/openapi.json" if settings.ENVIRONMENT == "development" else None,
 )
 
 # CORS Middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$|^https://.*\.vercel\.app$",
+    allow_origin_regex=(
+        r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$"
+        if settings.ENVIRONMENT == "development" else None
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -94,27 +108,42 @@ async def custom_http_exception_handler(request, exc: HTTPException):
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc: Exception):
-    logger.exception(f"Unhandled server error on {request.url}: {exc}")
+    route = getattr(request.scope.get("route"), "path", "<unknown>")
+    logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, route)
     return JSONResponse(
         status_code=500,
         content={
             "error": {
                 "code": "INTERNAL_SERVER_ERROR",
-                "message": str(exc),
+                "message": "An unexpected server error occurred",
                 "details": {}
             },
-            "detail": str(exc)
+            "detail": "An unexpected server error occurred"
         }
+    )
+
+if settings.ENVIRONMENT != "development" and all(
+    origin.startswith(("http://localhost", "http://127.0.0.1")) for origin in settings.BACKEND_CORS_ORIGINS
+):
+    logger.error(
+        "BACKEND_CORS_ORIGINS only lists loopback origins; browser requests from the deployed frontend "
+        "will be rejected. Configure the frontend origin."
     )
 
 # Mount Routers
 app.include_router(health_router)
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(assets_router, prefix="/api/v1")
+app.include_router(capture_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(library_router, prefix="/api/v1")
 app.include_router(reviews_router, prefix="/api/v1")
 app.include_router(rag_router, prefix="/api/v1")
+app.include_router(intelligence_router, prefix="/api/v1")
+app.include_router(news_router, prefix="/api/v1")
+app.include_router(automations_router, prefix="/api/v1")
+app.include_router(notifications_router, prefix="/api/v1")
+app.include_router(settings_router, prefix="/api/v1")
 
 
 @app.get("/")
@@ -122,5 +151,5 @@ def root():
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
-        "docs_url": "/docs"
+        "docs_url": "/docs" if settings.ENVIRONMENT == "development" else None
     }

@@ -36,7 +36,8 @@ export async function GET(req: NextRequest) {
   const { data: candidates, error, count } = await query.range(offset, offset + limit - 1);
 
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   const enriched = await Promise.all(

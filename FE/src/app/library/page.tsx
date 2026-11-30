@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useRef } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { AskLibraryModal } from "@/components/dashboard/AskLibraryModal";
@@ -17,14 +18,15 @@ import {
   linkSourceToLibraryItem,
   unlinkSourceFromLibraryItem,
   getSubcategories,
-  peekCachedList,
   resolveMediaUrl,
   verifyLibraryItem,
 } from "@/lib/api";
 import { CustomSelect, SelectOption } from "@/components/ui/CustomSelect";
 import { ImageViewerModal } from "@/components/ui/ImageViewerModal";
-import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { ConfirmModal, ModalShell } from "@/components/ui/ConfirmModal";
 import { AuthGuard } from "@/components/auth/AuthGuard";
+import { OriginalDownload } from "@/components/library/OriginalDownload";
+import { canPreviewSource } from "@/lib/sourceMedia";
 import { useAuth } from "@/context/AuthContext";
 import {
   LibraryItem,
@@ -51,14 +53,12 @@ import {
   ExternalLink,
   Trash2,
   X,
-  Filter,
   Plus,
   CheckCircle2,
   Clock,
   Bookmark,
   PauseCircle,
   XCircle,
-  Link2,
   Unlink,
   Tag,
   ArrowUpDown,
@@ -66,8 +66,12 @@ import {
   Check,
   Edit3,
   Sparkles,
+  SlidersHorizontal,
+  ArrowRight,
   Loader2,
 } from "lucide-react";
+
+const LIBRARY_PAGE_SIZE = 20;
 
 const STATUS_FILTER_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Statuses" },
@@ -89,7 +93,7 @@ const SORT_OPTIONS: SelectOption[] = [
 const VERIFICATION_FILTER_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Entries" },
   { value: "needs_review", label: "Needs Review", icon: <Sparkles className="h-3.5 w-3.5 text-amber-600" /> },
-  { value: "unverified", label: "AI Analyzing", icon: <Loader2 className="h-3.5 w-3.5 text-stone-500" /> },
+  { value: "unverified", label: "Unverified" },
   { value: "auto_accepted", label: "AI Accepted", icon: <Check className="h-3.5 w-3.5 text-blue-600" /> },
   { value: "verified", label: "Verified", icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> },
   { value: "manual_entry", label: "Manual Entry", icon: <Edit3 className="h-3.5 w-3.5 text-stone-500" /> },
@@ -158,10 +162,12 @@ function MediaItemThumbnail({
   // An item with no preserved screenshot has nothing to inspect; offering
   // "Zoom Image" there opened an empty viewer.
   const hasImage = !failed && Boolean(src);
+  const Surface = hasImage ? "button" : "div";
 
   if (viewMode === "list") {
     return (
-      <div
+      <Surface
+        type={hasImage ? "button" : undefined}
         onClick={hasImage ? onInspect : undefined}
         className={`h-16 w-16 rounded-xl overflow-hidden border border-stone-200 bg-stone-100 shrink-0 relative flex items-center justify-center shadow-2xs ${
           hasImage ? "cursor-pointer group/listthumb" : ""
@@ -178,18 +184,19 @@ function MediaItemThumbnail({
             className="w-full h-full object-cover group-hover/listthumb:scale-105 transition-transform duration-300"
           />
         ) : (
-          <div className="p-2 items-center justify-center text-stone-400">
+          <span className="p-2 items-center justify-center text-stone-400">
             {badge.icon}
-          </div>
+          </span>
         )}
-      </div>
+      </Surface>
     );
   }
 
   return (
-    <div
+    <Surface
+      type={hasImage ? "button" : undefined}
       onClick={hasImage ? onInspect : undefined}
-      className={`relative w-full h-48 rounded-xl overflow-hidden bg-stone-100 border border-stone-200/90 mb-3 flex items-center justify-center shadow-2xs ${
+      className={`relative mb-4 flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-amber-100 bg-linear-to-br from-stone-100 to-amber-100 ${
         hasImage ? "cursor-pointer group/thumb" : ""
       }`}
       title={hasImage ? "Click to view full screenshot & inspect" : undefined}
@@ -205,57 +212,91 @@ function MediaItemThumbnail({
         />
       ) : null}
 
-      <div
+      <span
         className={`${
           hasImage ? "hidden" : "flex"
         } flex-col items-center justify-center gap-1.5 text-stone-400 p-4 text-center`}
       >
-        <div className={`p-3 rounded-2xl border ${badge.bg}`}>
+        <span className={`p-3 rounded-2xl border ${badge.bg}`}>
           {badge.icon}
-        </div>
+        </span>
         <span className="text-[11px] font-semibold text-stone-500">
           {badge.label}
         </span>
-      </div>
+      </span>
 
       {hasImage && (
-        <div className="absolute inset-0 bg-stone-900/0 group-hover/thumb:bg-stone-900/20 transition-colors flex items-center justify-center">
-          <span className="opacity-0 group-hover/thumb:opacity-100 transition-opacity px-3 py-1.5 rounded-lg bg-stone-900/85 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md backdrop-blur-xs">
+        <span className="absolute inset-0 flex items-center justify-center bg-stone-900/0 transition-colors group-hover/thumb:bg-stone-900/20 group-focus-visible/thumb:bg-stone-900/20">
+          <span className="flex items-center gap-1.5 rounded-lg bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-md backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
             <ZoomIn className="h-3.5 w-3.5" />
             <span>Zoom Image</span>
           </span>
-        </div>
+        </span>
       )}
-    </div>
+    </Surface>
+  );
+}
+
+function isProcessing(item: LibraryItem): boolean {
+  return item.processing_status === "queued" ||
+    item.processing_status === "awaiting_identification" ||
+    item.processing_status === "processing";
+}
+
+function ProcessingBadge({ item }: { item: LibraryItem }) {
+  if (item.verification_status !== "unverified" && item.verification_status !== "needs_review") return null;
+  const active = isProcessing(item);
+  const label = active ? "Analyzing" : item.processing_status === "failed" ? "Processing failed" :
+    item.processing_status === "unidentified" ? "Unidentified" : null;
+  if (!label) return null;
+
+  return (
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${item.processing_status === "failed" ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-stone-100 text-stone-600 border-stone-300"}`}>
+      {active && <Loader2 className="h-3 w-3 animate-spin" />}
+      {label}
+    </span>
   );
 }
 
 export default function LibraryPage() {
-  const router = useRouter();
-  const { user, isLoading: isAuthLoading } = useAuth();
-  const [items, setItems] = useState<LibraryItem[]>(() => {
-    // Seed from the cached list so the shelf paints on the first frame. Deep
-    // links with filters skip the seed to avoid flashing unfiltered rows.
-    if (typeof window === "undefined") return [];
-    if (window.location.search.replace(/^\?/, "").length > 0) return [];
-    const cached = peekCachedList<LibraryItemListResponse>("/api/v1/library?");
-    return Array.isArray(cached?.items) ? cached.items : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => peekCachedList<LibraryItemListResponse>("/api/v1/library?") === null
+  return (
+    <Suspense fallback={<main role="status" className="p-6 text-sm text-stone-600">Opening your library…</main>}>
+      <LibraryRoute />
+    </Suspense>
   );
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
+}
+
+function LibraryRoute() {
+  const query = useSearchParams().toString();
+  const { user } = useAuth();
+  return <LibraryWorkspace key={JSON.stringify([user?.id, query])} query={query} />;
+}
+
+function LibraryWorkspace({ query }: { query: string }) {
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const urlParams = new URLSearchParams(query);
+  const userId = user?.id;
+  const [page, setPage] = useState(1);
+  const [listRevision, setListRevision] = useState(0);
+  const [listResult, setListResult] = useState<{
+    key: string;
+    filterKey: string;
+    data: LibraryItemListResponse | null;
+  } | null>(null);
+  const [isUploadOpen, setIsUploadOpen] = useState(() => urlParams.get("upload") === "true");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [selectedType, setSelectedType] = useState<string>("all");
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>("all");
   const [subcategories, setSubcategories] = useState<string[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
-  const [selectedVerification, setSelectedVerification] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedVerification, setSelectedVerification] = useState(() => urlParams.get("verification_status") || "all");
+  const [archived, setArchived] = useState(() => urlParams.get("archived") === "true");
+  const [favorites, setFavorites] = useState(() => urlParams.get("favorite") === "true");
+  const [tag, setTag] = useState(() => urlParams.get("tag") || "");
+  const [collection, setCollection] = useState(() => urlParams.get("collection") || "");
+  const [searchQuery, setSearchQuery] = useState(() => urlParams.get("search") || "");
   const [sortBy, setSortBy] = useState<string>("created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [urlParamsReady, setUrlParamsReady] = useState(false);
-  const fetchSeqRef = useRef(0);
   const [isAskAIOpen, setIsAskAIOpen] = useState(false);
   const [viewerImage, setViewerImage] = useState<{
     url: string;
@@ -265,6 +306,9 @@ export default function LibraryPage() {
 
   // Detail Drawer state
   const [selectedItemDetail, setSelectedItemDetail] = useState<LibraryItemDetail | null>(null);
+  const [itemToolFailed, setItemToolFailed] = useState(false);
+  const editId = urlParams.get("edit");
+  const inspectId = urlParams.get("inspect");
   const [isLinkingOpen, setIsLinkingOpen] = useState(false);
   const [availableSources, setAvailableSources] = useState<SourceAsset[]>([]);
   const [selectedSourceToLink, setSelectedSourceToLink] = useState<string>("");
@@ -293,153 +337,68 @@ export default function LibraryPage() {
   const [editRating, setEditRating] = useState<number>(0);
   const [isUpdating, setIsUpdating] = useState(false);
 
-  // Horizontal mouse scroll wheel & drag-to-scroll support for category tabs without scrollbars
-  const categoryTabsRef = useRef<HTMLDivElement>(null);
-  const isDraggingRef = useRef(false);
-  const hasDraggedRef = useRef(false);
-  const startXRef = useRef(0);
-  const scrollLeftRef = useRef(0);
-  // Category tabs overflow horizontally on narrower screens with no visible
-  // scrollbar, which hid whole content types. Track the edges to show arrows.
-  const [tabScroll, setTabScroll] = useState({ left: false, right: false });
+  const searchTerm = searchQuery.trim();
+  const offset = (page - 1) * LIBRARY_PAGE_SIZE;
+  const filterKey = JSON.stringify([
+    userId, selectedType, selectedSubcategory, selectedStatus, selectedVerification,
+    searchTerm, sortBy, sortOrder, archived, favorites, tag, collection,
+  ]);
+  const requestKey = JSON.stringify([filterKey, offset, listRevision]);
+  const isLoading = listResult?.key !== requestKey;
+  const loadFailed = !isLoading && listResult.data === null;
+  const items = (!isLoading && listResult.data?.items) || [];
+  const total = listResult?.filterKey === filterKey ? listResult.data?.total ?? 0 : 0;
+  const pageCount = Math.max(1, Math.ceil(total / LIBRARY_PAGE_SIZE));
 
-  useEffect(() => {
-    const el = categoryTabsRef.current;
-    if (!el) return;
-
-    // Mouse wheel horizontal scrolling
-    const handleWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0) {
-        const canScrollRight = e.deltaY > 0 && el.scrollLeft < el.scrollWidth - el.clientWidth - 1;
-        const canScrollLeft = e.deltaY < 0 && el.scrollLeft > 0;
-
-        if (canScrollRight || canScrollLeft) {
-          e.preventDefault();
-          el.scrollLeft += e.deltaY;
-        }
+  const reloadItems = useCallback(() => setListRevision((revision) => revision + 1), []);
+  const refreshItems = useCallback((signal: AbortSignal, silent = false) => {
+    if (!userId || isAuthLoading) return;
+    void getLibraryItems({
+      content_type: selectedType !== "all" ? selectedType : undefined,
+      subcategory: selectedSubcategory !== "all" ? selectedSubcategory : undefined,
+      consumption_status: selectedStatus !== "all" ? selectedStatus : undefined,
+      verification_status: selectedVerification !== "all" ? selectedVerification : undefined,
+      search: searchTerm || undefined,
+      sort_by: sortBy,
+      sort_order: sortOrder,
+      limit: LIBRARY_PAGE_SIZE,
+      offset,
+      ...(archived ? { archived: true } : {}),
+      ...(favorites ? { favorite: true } : {}),
+      ...(tag.trim() ? { tag: tag.trim() } : {}),
+      ...(collection.trim() ? { collection: collection.trim() } : {}),
+    }, { fresh: true }).then((res) => {
+      if (signal.aborted) return;
+      const lastPage = Math.max(1, Math.ceil(res.total / LIBRARY_PAGE_SIZE));
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
       }
-    };
-
-    // Drag-to-scroll (mouse & touch-like cursor gesture)
-    const handleMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      isDraggingRef.current = true;
-      hasDraggedRef.current = false;
-      startXRef.current = e.pageX - el.offsetLeft;
-      scrollLeftRef.current = el.scrollLeft;
-    };
-
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isDraggingRef.current) return;
-      const x = e.pageX - el.offsetLeft;
-      const walk = x - startXRef.current;
-      if (Math.abs(walk) > 5) {
-        hasDraggedRef.current = true;
+      setListResult({ key: requestKey, filterKey, data: res });
+    }).catch(() => {
+      if (!silent && !signal.aborted) {
+        setListResult({ key: requestKey, filterKey, data: null });
       }
-      if (hasDraggedRef.current) {
-        e.preventDefault();
-        el.scrollLeft = scrollLeftRef.current - walk;
-      }
-    };
-
-    const handleMouseUp = () => {
-      isDraggingRef.current = false;
-    };
-
-    // Prevent tab button click when user is dragging to scroll
-    const handleClickCapture = (e: MouseEvent) => {
-      if (hasDraggedRef.current) {
-        e.stopPropagation();
-        e.preventDefault();
-        hasDraggedRef.current = false;
-      }
-    };
-
-    const updateScrollHints = () => {
-      const maxLeft = el.scrollWidth - el.clientWidth;
-      setTabScroll({
-        left: el.scrollLeft > 1,
-        right: maxLeft > 1 && el.scrollLeft < maxLeft - 1,
-      });
-    };
-
-    el.addEventListener("wheel", handleWheel, { passive: false });
-    el.addEventListener("mousedown", handleMouseDown);
-    el.addEventListener("scroll", updateScrollHints, { passive: true });
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    window.addEventListener("resize", updateScrollHints);
-    el.addEventListener("click", handleClickCapture, true);
-    updateScrollHints();
-
-    return () => {
-      el.removeEventListener("wheel", handleWheel);
-      el.removeEventListener("mousedown", handleMouseDown);
-      el.removeEventListener("scroll", updateScrollHints);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-      window.removeEventListener("resize", updateScrollHints);
-      el.removeEventListener("click", handleClickCapture, true);
-    };
-    // The tabs only exist once AuthGuard renders its children, so re-attach
-    // when the authenticated user becomes available.
-  }, [user]);
-
-  const refreshItems = useCallback(async (options?: { silent?: boolean }) => {
-    if (!user) return;
-    const seq = ++fetchSeqRef.current;
-    // Polling must not flash the full-page spinner over content the user is
-    // reading, so background refreshes skip the loading state.
-    if (!options?.silent) setIsLoading(true);
-    try {
-      const params: Record<string, string> = {
-        sort_by: sortBy,
-        sort_order: sortOrder,
-      };
-      if (selectedType !== "all") params.content_type = selectedType;
-      if (selectedSubcategory !== "all") params.subcategory = selectedSubcategory;
-      if (selectedStatus !== "all") params.consumption_status = selectedStatus;
-      if (selectedVerification !== "all") params.verification_status = selectedVerification;
-      if (searchQuery.trim()) params.search = searchQuery.trim();
-
-      const res = await getLibraryItems(params);
-      if (seq === fetchSeqRef.current) {
-        setItems(Array.isArray(res?.items) ? res.items : []);
-      }
-    } catch {
-      // keep existing
-    } finally {
-      if (!options?.silent && seq === fetchSeqRef.current) setIsLoading(false);
-    }
+    });
   }, [
-    user,
+    userId,
+    isAuthLoading,
     selectedType,
     selectedSubcategory,
     selectedStatus,
     selectedVerification,
-    searchQuery,
+    searchTerm,
     sortBy,
     sortOrder,
+    offset,
+    page,
+    requestKey,
+    filterKey,
+    archived,
+    favorites,
+    tag,
+    collection,
   ]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      queueMicrotask(() => setUrlParamsReady(true));
-      return;
-    }
-    const params = new URLSearchParams(window.location.search);
-    const shouldOpenUpload = params.get("upload") === "true";
-    const urlSearch = params.get("search");
-    const urlVerification = params.get("verification_status");
-    // Defer to a microtask: opening the dialog and applying deep-link filters
-    // are side effects triggered by the URL, not synchronous render derivations.
-    queueMicrotask(() => {
-      if (shouldOpenUpload) setIsUploadOpen(true);
-      if (urlSearch) setSearchQuery(urlSearch);
-      if (urlVerification) setSelectedVerification(urlVerification);
-      setUrlParamsReady(true);
-    });
-  }, []);
 
   // Fetch subcategories when content type changes
   useEffect(() => {
@@ -461,90 +420,30 @@ export default function LibraryPage() {
   }, [selectedType, user, isAuthLoading]);
 
   useEffect(() => {
-    if (!urlParamsReady || isAuthLoading) return;
-    if (!user) {
-      queueMicrotask(() => {
-        setItems([]);
-        setSelectedItemDetail(null);
-        setIsLoading(false);
-      });
-      return;
-    }
-
-    let isSubscribed = true;
-    const seq = ++fetchSeqRef.current;
-
-    async function fetchItems() {
-      try {
-        const params: Record<string, string> = {
-          sort_by: sortBy,
-          sort_order: sortOrder,
-        };
-        if (selectedType !== "all") params.content_type = selectedType;
-        if (selectedSubcategory !== "all") params.subcategory = selectedSubcategory;
-        if (selectedStatus !== "all") params.consumption_status = selectedStatus;
-        if (selectedVerification !== "all") params.verification_status = selectedVerification;
-        if (searchQuery.trim()) params.search = searchQuery.trim();
-
-        const res = await getLibraryItems(params);
-        if (isSubscribed && seq === fetchSeqRef.current) {
-          setItems(Array.isArray(res?.items) ? res.items : []);
-          setIsLoading(false);
-        }
-      } catch {
-        if (isSubscribed && seq === fetchSeqRef.current) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    fetchItems();
-
-    return () => {
-      isSubscribed = false;
-    };
-  }, [
-    urlParamsReady,
-    isAuthLoading,
-    user,
-    selectedType,
-    selectedSubcategory,
-    selectedStatus,
-    selectedVerification,
-    searchQuery,
-    sortBy,
-    sortOrder,
-  ]);
+    const request = new AbortController();
+    refreshItems(request.signal);
+    return () => request.abort();
+  }, [refreshItems]);
 
   const hasActiveFilters =
     selectedType !== "all" ||
     selectedSubcategory !== "all" ||
     selectedStatus !== "all" ||
     selectedVerification !== "all" ||
-    searchQuery.trim() !== "";
+    searchQuery.trim() !== "" || archived || favorites || Boolean(tag.trim() || collection.trim());
 
-  // Newly uploaded placeholders stay "unverified" until the AI worker finishes.
-  // Poll so the card swaps from "Analyzing" to its result without a reload.
-  const hasUnverifiedItems = items.some(
-    (item) => item.verification_status === "unverified"
-  );
+  const hasActiveItems = items.some(isProcessing);
   useEffect(() => {
-    if (isAuthLoading || !user || !hasUnverifiedItems) return;
+    if (!hasActiveItems) return;
+    const request = new AbortController();
     const timer = setInterval(() => {
-      refreshItems({ silent: true });
+      refreshItems(request.signal, true);
     }, 6000);
-    return () => clearInterval(timer);
-  }, [hasUnverifiedItems, refreshItems, user, isAuthLoading]);
-
-  const handleOpenDetail = async (item: LibraryItem) => {
-    setIsLinkingOpen(false);
-    try {
-      const detail = await getLibraryItemDetail(item.id);
-      setSelectedItemDetail(detail);
-    } catch {
-      setSelectedItemDetail({ ...item, sources: [] });
-    }
-  };
+    return () => {
+      request.abort();
+      clearInterval(timer);
+    };
+  }, [hasActiveItems, refreshItems]);
 
   // Confirming a match is a human action recorded separately from AI
   // confidence, so it lives in the evidence drawer next to the original.
@@ -554,9 +453,7 @@ export default function LibraryPage() {
     try {
       const updated = await verifyLibraryItem(selectedItemDetail.id);
       setSelectedItemDetail((prev) => (prev ? { ...prev, ...updated } : prev));
-      setItems((prev) =>
-        prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
-      );
+      reloadItems();
       showToast("Marked as verified.");
     } catch (err) {
       showToast(
@@ -616,6 +513,7 @@ export default function LibraryPage() {
       await linkSourceToLibraryItem(selectedItemDetail.id, selectedSourceToLink);
       const updated = await getLibraryItemDetail(selectedItemDetail.id);
       setSelectedItemDetail(updated);
+      reloadItems();
       setIsLinkingOpen(false);
       showToast("Screenshot successfully linked to item.");
     } catch (err) {
@@ -649,7 +547,7 @@ export default function LibraryPage() {
     try {
       if (deleteTarget.type === "item") {
         await deleteLibraryItem(deleteTarget.id);
-        setItems((prev) => prev.filter((it) => it.id !== deleteTarget.id));
+        reloadItems();
         if (selectedItemDetail?.id === deleteTarget.id) {
           setSelectedItemDetail(null);
         }
@@ -658,6 +556,7 @@ export default function LibraryPage() {
         await unlinkSourceFromLibraryItem(deleteTarget.id, deleteTarget.assetId);
         const updated = await getLibraryItemDetail(deleteTarget.id);
         setSelectedItemDetail(updated);
+        reloadItems();
         showToast("Screenshot unlinked successfully.");
       }
       setDeleteTarget(null);
@@ -671,28 +570,24 @@ export default function LibraryPage() {
   const handleStatusChange = async (itemId: string, newStatusVal: ConsumptionStatus) => {
     try {
       await updateLibraryItem(itemId, { consumption_status: newStatusVal });
-      setItems((prev) =>
-        prev.map((it) => (it.id === itemId ? { ...it, consumption_status: newStatusVal } : it))
-      );
+      reloadItems();
       if (selectedItemDetail?.id === itemId) {
         setSelectedItemDetail((prev) => (prev ? { ...prev, consumption_status: newStatusVal } : null));
       }
-    } catch (e) {
-      console.error("Failed to update status", e);
+    } catch {
+      showToast("Couldn’t update the status. Try again.", "error");
     }
   };
 
   const handleRatingChange = async (itemId: string, rating: number) => {
     try {
       await updateLibraryItem(itemId, { user_rating: rating });
-      setItems((prev) =>
-        prev.map((it) => (it.id === itemId ? { ...it, user_rating: rating } : it))
-      );
+      reloadItems();
       if (selectedItemDetail?.id === itemId) {
         setSelectedItemDetail((prev) => (prev ? { ...prev, user_rating: rating } : null));
       }
-    } catch (e) {
-      console.error("Failed to update rating", e);
+    } catch {
+      showToast("Couldn’t save the rating. Try again.", "error");
     }
   };
 
@@ -715,7 +610,7 @@ export default function LibraryPage() {
         consumption_status: newStatus,
         overview: newOverview.trim() || undefined,
       });
-      setItems((prev) => [created, ...prev]);
+      reloadItems();
       setIsAddModalOpen(false);
       setNewTitle("");
       setNewCreator("");
@@ -729,7 +624,7 @@ export default function LibraryPage() {
     }
   };
 
-  const handleOpenEdit = (item: LibraryItem) => {
+  const handleOpenEdit = useCallback((item: LibraryItem) => {
     setEditingItem(item);
     setEditTitle(item.title);
     setEditCreator(item.creator || "");
@@ -739,7 +634,21 @@ export default function LibraryPage() {
     setEditStatus(item.consumption_status);
     setEditOverview(item.overview || "");
     setEditRating(item.user_rating || 0);
-  };
+  }, []);
+
+  useEffect(() => {
+    const id = editId || inspectId;
+    if (!user || !id || isAuthLoading) return;
+    let active = true;
+    void getLibraryItemDetail(id).then((item) => {
+      if (!active) return;
+      if (editId) handleOpenEdit(item);
+      else setSelectedItemDetail(item);
+    }).catch(() => {
+      if (active) setItemToolFailed(true);
+    });
+    return () => { active = false; };
+  }, [editId, inspectId, isAuthLoading, user, handleOpenEdit]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -758,17 +667,7 @@ export default function LibraryPage() {
         user_rating: editRating > 0 ? editRating : null,
         verification_status: "verified",
       });
-      setItems((prev) =>
-        prev.map((it) =>
-          it.id === editingItem.id
-            ? {
-                ...it,
-                ...updated,
-                screenshot_url: updated.screenshot_url ?? it.screenshot_url,
-              }
-            : it
-        )
-      );
+      reloadItems();
       if (selectedItemDetail?.id === editingItem.id) {
         setSelectedItemDetail((prev) =>
           prev
@@ -848,35 +747,53 @@ export default function LibraryPage() {
     }
   };
 
-  const typeTabs: { label: string; value: string; emoji: string }[] = [
-    { label: "All Items", value: "all", emoji: "📁" },
-    { label: "Books", value: "book", emoji: "📚" },
-    { label: "YouTube Videos", value: "youtube_video", emoji: "▶️" },
-    { label: "Movies & Cinema", value: "movie", emoji: "🎬" },
-    { label: "TV Shows", value: "tv_show", emoji: "📺" },
-    { label: "Online Courses", value: "course", emoji: "🎓" },
-    { label: "Podcasts", value: "podcast", emoji: "🎙️" },
-    { label: "Substack & Articles", value: "article", emoji: "📰" },
-    { label: "Newsletters", value: "newsletter", emoji: "✉️" },
+  const typeTabs = [
+    { label: "All items", value: "all", icon: LayoutGrid },
+    { label: "Books", value: "book", icon: BookOpen },
+    { label: "YouTube", value: "youtube_video", icon: Video },
+    { label: "Movies", value: "movie", icon: Film },
+    { label: "TV", value: "tv_show", icon: Tv },
+    { label: "Courses", value: "course", icon: GraduationCap },
+    { label: "Podcasts", value: "podcast", icon: Podcast },
+    { label: "Articles", value: "article", icon: Newspaper },
+    { label: "Newsletters", value: "newsletter", icon: Mail },
+    { label: "Other", value: "other", icon: Folder },
   ];
+
+  const clearFilters = () => {
+    setPage(1);
+    setSelectedType("all");
+    setSelectedSubcategory("all");
+    setSelectedStatus("all");
+    setSelectedVerification("all");
+    setSearchQuery("");
+    setArchived(false);
+    setFavorites(false);
+    setTag("");
+    setCollection("");
+    window.history.replaceState({}, "", "/library");
+  };
 
   return (
     <AuthGuard featureName="My Media Library">
-      <div className="min-h-screen bg-[#FBF9F5] text-stone-900 flex">
-      <Sidebar onOpenUpload={() => setIsUploadOpen(true)} />
+      <div className="flex min-h-screen bg-stone-50 text-stone-900">
+      <Sidebar showingReview={selectedVerification === "needs_review"} />
 
       <div className="flex-1 flex flex-col min-w-0">
         <Header
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={(value) => {
+            setPage(1);
+            setSearchQuery(value);
+          }}
           onOpenUpload={() => setIsUploadOpen(true)}
           onOpenAskAI={() => setIsAskAIOpen(true)}
         />
 
-        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">
+        <main className="mm-workspace">
           {/* Toast Notification */}
           {toast && (
-            <div
+            <div role={toast.type === "error" ? "alert" : "status"}
               className={`p-4 rounded-2xl border flex items-center justify-between text-sm transition-all duration-300 shadow-md ${
                 toast.type === "success"
                   ? "bg-emerald-50 border-emerald-300 text-emerald-900"
@@ -893,6 +810,7 @@ export default function LibraryPage() {
               </div>
               <button
                 type="button"
+                aria-label="Dismiss notification"
                 onClick={() => setToast(null)}
                 className="text-stone-400 hover:text-stone-700 cursor-pointer"
               >
@@ -902,89 +820,59 @@ export default function LibraryPage() {
           )}
 
           {/* Header & Primary Actions */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
+          <section className="mm-page-intro" aria-labelledby="library-heading">
             <div>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-stone-900">
+              <span className="mm-eyebrow"><BookOpen size={14} aria-hidden="true" /> Your collection</span>
+              <h1 id="library-heading" className="mm-page-title">
                 My Media Library
               </h1>
-              <p className="text-sm text-stone-600 mt-1">
-                Your personal collection of books, YouTube videos, and movies with instant links and topic categories.
+              <p className="mt-3 max-w-lg text-sm leading-relaxed text-stone-600 sm:text-base">
+                Find what you saved, track what you’re enjoying, and review new matches in one place.
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
+                type="button"
                 onClick={() => setIsAddModalOpen(true)}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-sm font-semibold transition-colors shadow-sm"
+                className="mm-secondary"
               >
                 <Plus className="h-4 w-4" />
                 <span>Manual Entry</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => setIsUploadOpen(true)}
-                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-all shadow-sm active:scale-95 cursor-pointer"
+                className="mm-primary"
               >
                 <ImageIcon className="h-4 w-4" />
                 <span>Add from Screenshot</span>
               </button>
             </div>
-          </div>
+          </section>
 
-          {/* Primary Category Tabs */}
-          <div className="relative">
-            <div
-              ref={categoryTabsRef}
-              className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none no-scrollbar overscroll-contain select-none cursor-grab active:cursor-grabbing"
-              style={{
-                scrollbarWidth: "none",
-                msOverflowStyle: "none",
-                WebkitOverflowScrolling: "touch",
-              }}
-            >
-              {typeTabs.map((tab) => {
-                const isActive = selectedType === tab.value;
-                return (
-                  <button
-                    key={tab.value}
-                    onClick={() => {
-                      setSelectedType(tab.value);
-                      setSelectedSubcategory("all");
-                    }}
-                    className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all whitespace-nowrap shrink-0 border ${
-                      isActive
-                        ? "bg-amber-700 text-white border-amber-700 shadow-sm"
-                        : "bg-white text-stone-700 border-stone-200 hover:bg-stone-100 hover:text-stone-900"
-                    }`}
-                  >
-                    <span>{tab.emoji}</span>
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+          <section className="mm-surface space-y-3 px-4 py-4 sm:px-5" aria-label="Media categories">
+            <p className="text-xs font-semibold tracking-wide text-stone-600">Browse by format</p>
+            <div role="group" aria-label="Media format" className="flex flex-wrap gap-1.5">
+              {typeTabs.map(({ value, label, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={selectedType === value}
+                  onClick={() => {
+                    setPage(1);
+                    setSelectedType(value);
+                    setSelectedSubcategory("all");
+                  }}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-semibold text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 aria-pressed:border-amber-200 aria-pressed:bg-amber-100 aria-pressed:text-amber-800 sm:px-3"
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
             </div>
-
-            {tabScroll.left && (
-              <button
-                type="button"
-                onClick={() => categoryTabsRef.current?.scrollBy({ left: -320, behavior: "smooth" })}
-                aria-label="Scroll categories left"
-                className="absolute left-0 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-white border border-stone-200 shadow-md flex items-center justify-center text-stone-700 hover:bg-stone-50 cursor-pointer"
-              >
-                <span aria-hidden="true">‹</span>
-              </button>
-            )}
-            {tabScroll.right && (
-              <button
-                type="button"
-                onClick={() => categoryTabsRef.current?.scrollBy({ left: 320, behavior: "smooth" })}
-                aria-label="Scroll categories right"
-                className="absolute right-0 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-white border border-stone-200 shadow-md flex items-center justify-center text-stone-700 hover:bg-stone-50 cursor-pointer"
-              >
-                <span aria-hidden="true">›</span>
-              </button>
-            )}
-          </div>
+          </section>
 
           {/* Subcategory / Topic Filter Pills */}
           {subcategories.length > 0 && (
@@ -995,7 +883,10 @@ export default function LibraryPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => setSelectedSubcategory("all")}
+                  onClick={() => {
+                    setPage(1);
+                    setSelectedSubcategory("all");
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
                     selectedSubcategory === "all"
                       ? "bg-stone-900 text-white border-stone-900 shadow-sm"
@@ -1009,7 +900,10 @@ export default function LibraryPage() {
                   return (
                     <button
                       key={subcat}
-                      onClick={() => setSelectedSubcategory(subcat)}
+                      onClick={() => {
+                        setPage(1);
+                        setSelectedSubcategory(subcat);
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
                         isSubActive
                           ? "bg-amber-600 text-white border-amber-600 shadow-sm"
@@ -1025,13 +919,17 @@ export default function LibraryPage() {
           )}
 
           {/* Filter Bar (Status & View Mode) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm py-1">
+          <div className="mm-surface flex flex-wrap items-center justify-between gap-3 p-3 text-sm sm:p-4" aria-label="Library filters">
             <div className="flex items-center gap-3 flex-wrap">
+              <SlidersHorizontal size={16} className="hidden text-stone-500 lg:block" aria-hidden="true" />
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Status:</span>
                 <CustomSelect
                   value={selectedStatus}
-                  onChange={(val) => setSelectedStatus(val)}
+                  onChange={(value) => {
+                    setPage(1);
+                    setSelectedStatus(value);
+                  }}
                   options={STATUS_FILTER_OPTIONS}
                   size="sm"
                 />
@@ -1041,13 +939,19 @@ export default function LibraryPage() {
                 <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Sort:</span>
                 <CustomSelect
                   value={sortBy}
-                  onChange={(val) => setSortBy(val)}
+                  onChange={(value) => {
+                    setPage(1);
+                    setSortBy(value);
+                  }}
                   options={SORT_OPTIONS}
                   size="sm"
                 />
                 <button
                   type="button"
-                  onClick={() => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))}
+                  onClick={() => {
+                    setPage(1);
+                    setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+                  }}
                   title={sortOrder === "asc" ? "Ascending — click for descending" : "Descending — click for ascending"}
                   aria-label={sortOrder === "asc" ? "Sort ascending" : "Sort descending"}
                   className="p-2 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors cursor-pointer"
@@ -1060,17 +964,29 @@ export default function LibraryPage() {
                 <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Review:</span>
                 <CustomSelect
                   value={selectedVerification}
-                  onChange={(val) => setSelectedVerification(val)}
+                  onChange={(value) => {
+                    setPage(1);
+                    setSelectedVerification(value);
+                  }}
                   options={VERIFICATION_FILTER_OPTIONS}
                   size="sm"
+                  aria-label="Review status"
                 />
               </div>
+              {hasActiveFilters && (
+                <button type="button" onClick={clearFilters} className="min-h-9 rounded-md px-2 text-xs font-semibold text-amber-700 hover:bg-amber-50">
+                  Reset filters
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200 shadow-2xs">
+            <div role="group" aria-label="Library view" className="flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-100 p-1">
               <button
+                type="button"
                 onClick={() => setViewMode("grid")}
                 title="Grid view"
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
                 className={`p-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   viewMode === "grid"
                     ? "bg-white text-stone-900 shadow-xs"
@@ -1080,8 +996,11 @@ export default function LibraryPage() {
                 <LayoutGrid className="h-4 w-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode("list")}
                 title="List view"
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
                 className={`p-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   viewMode === "list"
                     ? "bg-white text-stone-900 shadow-xs"
@@ -1093,14 +1012,66 @@ export default function LibraryPage() {
             </div>
           </div>
 
+          <div className="mm-surface flex flex-wrap items-end gap-3 p-4" aria-label="Library organization filters" role="group">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className={archived ? "mm-primary" : "mm-secondary"} aria-pressed={archived} onClick={() => { setPage(1); setArchived((value) => !value); }}>
+                {archived ? "Archived items" : "Show archived"}
+              </button>
+              <button type="button" className={favorites ? "mm-primary" : "mm-secondary"} aria-pressed={favorites} onClick={() => { setPage(1); setFavorites((value) => !value); }}>
+                Favorites only
+              </button>
+            </div>
+            <label className="grid min-w-0 max-w-full gap-1 text-xs font-semibold text-stone-600">Filter by tag
+              <input maxLength={48} value={tag} placeholder="Exact tag" onChange={(event) => { setPage(1); setTag(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]" />
+            </label>
+            <label className="grid min-w-0 max-w-full gap-1 text-xs font-semibold text-stone-600">Filter by collection
+              <input maxLength={48} value={collection} placeholder="Exact collection" onChange={(event) => { setPage(1); setCollection(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]" />
+            </label>
+          </div>
+
+          {total > 0 && (
+            <nav aria-label="Library pagination" className="mm-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <p aria-live="polite" className="text-sm text-stone-700">
+                {isLoading ? `Loading page ${page}…` : `Showing ${offset + 1}–${offset + items.length} of ${total}`}
+              </p>
+              {pageCount > 1 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="mm-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={isLoading || page <= 1}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Previous
+                  </button>
+                  <span className="px-1 text-sm text-stone-700">Page {page} of {pageCount}</span>
+                  <button
+                    type="button"
+                    className="mm-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={isLoading || page >= pageCount}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </nav>
+          )}
+
           {/* Library Content */}
           {isLoading ? (
-            <div className="py-20 flex flex-col items-center justify-center text-stone-500 space-y-3">
+            <div role="status" className="mm-empty text-stone-600">
               <div className="w-8 h-8 border-3 border-amber-600 border-t-transparent rounded-full animate-spin" />
               <p className="text-sm font-medium">Opening your library...</p>
             </div>
+          ) : loadFailed ? (
+            <div role="alert" className="mm-empty">
+              <h2 className="text-xl font-semibold tracking-tight">Couldn’t load the library</h2>
+              <p className="text-sm text-stone-600">Your saved items haven’t changed. Try loading them again.</p>
+              <button type="button" className="mm-secondary" onClick={reloadItems}>Try again</button>
+            </div>
           ) : items.length === 0 ? (
-            <div className="py-16 text-center rounded-2xl bg-white border border-stone-200 p-8 shadow-sm space-y-4">
+            <div className="mm-empty">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-100 flex items-center justify-center text-amber-700">
                 <BookOpen className="h-7 w-7" />
               </div>
@@ -1117,18 +1088,8 @@ export default function LibraryPage() {
                     </p>
                   </div>
                   <button
-                    onClick={() => {
-                      setSelectedType("all");
-                      setSelectedSubcategory("all");
-                      setSelectedStatus("all");
-                      setSelectedVerification("all");
-                      setSearchQuery("");
-                      // Drop deep-link params too, otherwise a reload re-applies them.
-                      if (typeof window !== "undefined") {
-                        window.history.replaceState({}, "", "/library");
-                      }
-                    }}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 font-bold text-sm shadow-sm transition-all cursor-pointer"
+                    onClick={clearFilters}
+                    className="mm-secondary"
                   >
                     <X className="h-4 w-4" />
                     <span>Clear Filters</span>
@@ -1146,7 +1107,7 @@ export default function LibraryPage() {
                   </div>
                   <button
                     onClick={() => setIsUploadOpen(true)}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm shadow-sm transition-all cursor-pointer"
+                    className="mm-primary"
                   >
                     <Plus className="h-4 w-4 stroke-[3]" />
                     <span>Add Your First Screenshot</span>
@@ -1156,7 +1117,7 @@ export default function LibraryPage() {
             </div>
           ) : viewMode === "grid" ? (
             /* Grid View */
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4 lg:gap-5">
               {items.map((item) => {
                 const badge = getTypeBadge(item.content_type);
                 const linkInfo = describeDirectLink(item.direct_url);
@@ -1164,11 +1125,11 @@ export default function LibraryPage() {
                 return (
                   <div
                     key={item.id}
-                    className="bg-white rounded-2xl border border-stone-200 hover:border-amber-400 p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group space-y-4"
+                    className="mm-interactive-surface group flex min-w-0 flex-col justify-between gap-4 p-4 lg:p-5"
                   >
                     <div>
                       {/* Top Badges */}
-                      <div className="flex items-center justify-between gap-2 mb-3">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${badge.bg}`}>
                             {badge.icon}
@@ -1185,12 +1146,7 @@ export default function LibraryPage() {
                               Needs Review
                             </span>
                           )}
-                          {item.verification_status === "unverified" && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-stone-100 text-stone-600 border border-stone-300">
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              Analyzing
-                            </span>
-                          )}
+                          <ProcessingBadge item={item} />
                         </div>
 
                         <CustomSelect
@@ -1223,12 +1179,11 @@ export default function LibraryPage() {
                       />
 
                       {/* Title & Creator */}
-                      <h4
-                        onClick={() => handleOpenDetail(item)}
-                        className="font-bold text-base text-stone-900 group-hover:text-amber-800 cursor-pointer line-clamp-2 transition-colors leading-snug"
-                        title={item.title}
-                      >
-                        {item.title}
+                      <h4 className="text-lg font-semibold leading-snug tracking-tight text-stone-900">
+                        <Link href={`/library/${encodeURIComponent(item.id)}`} className="group/title flex w-full items-start justify-between gap-2 rounded-sm text-left hover:text-amber-700">
+                          <span className="line-clamp-2">{item.title}</span>
+                          <ArrowRight className="mt-1 size-4 shrink-0 text-stone-400 transition-transform group-hover/title:translate-x-0.5 group-hover/title:text-amber-700" aria-hidden="true" />
+                        </Link>
                       </h4>
                       <p className="text-xs font-semibold text-stone-600 line-clamp-1 mt-1">
                         {item.creator || "Unknown author/creator"}
@@ -1294,7 +1249,7 @@ export default function LibraryPage() {
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
-                          <button
+                          {(item.screenshot_url || item.cover_image_url) && <button
                             type="button"
                             onClick={() =>
                               setViewerImage({
@@ -1312,7 +1267,7 @@ export default function LibraryPage() {
                             className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer"
                           >
                             <ImageIcon className="h-4 w-4" />
-                          </button>
+                          </button>}
                           <button
                             type="button"
                             onClick={() => handleDeleteItem(item.id)}
@@ -1330,7 +1285,7 @@ export default function LibraryPage() {
             </div>
           ) : (
             /* List View */
-            <div className="rounded-2xl border border-stone-200 bg-white divide-y divide-stone-100 overflow-hidden shadow-sm">
+            <div className="mm-surface divide-y divide-stone-100">
               {items.map((item) => {
                 const badge = getTypeBadge(item.content_type);
                 const linkInfo = describeDirectLink(item.direct_url);
@@ -1362,12 +1317,12 @@ export default function LibraryPage() {
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            onClick={() => handleOpenDetail(item)}
-                            className="font-bold text-sm text-stone-900 hover:text-amber-700 cursor-pointer truncate"
+                          <Link
+                            href={`/library/${encodeURIComponent(item.id)}`}
+                            className="min-w-0 truncate rounded-sm text-left text-sm font-semibold text-stone-900 hover:text-amber-700"
                           >
                             {item.title}
-                          </span>
+                          </Link>
                           {item.subcategory && (
                             <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200">
                               {item.subcategory}
@@ -1379,12 +1334,7 @@ export default function LibraryPage() {
                               Needs Review
                             </span>
                           )}
-                          {item.verification_status === "unverified" && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-300">
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              Analyzing
-                            </span>
-                          )}
+                          <ProcessingBadge item={item} />
                         </div>
                         <p className="text-xs text-stone-600 truncate mt-0.5">
                           {item.creator || "Unknown creator"}
@@ -1443,14 +1393,15 @@ export default function LibraryPage() {
 
       {/* Manual Add Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white border border-stone-200 rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+        <ModalShell onClose={() => setIsAddModalOpen(false)} labelledBy="manual-entry-title" className="mm-panel max-w-lg space-y-4 p-5 sm:p-7">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="text-lg font-bold text-stone-900 flex items-center gap-2">
+              <h3 id="manual-entry-title" className="flex items-center gap-2 text-xl font-semibold tracking-tight text-stone-900">
                 <Plus className="h-5 w-5 text-amber-600" />
                 <span>Manual Media Entry</span>
               </h3>
               <button
+                type="button"
+                aria-label="Close manual entry"
                 onClick={() => setIsAddModalOpen(false)}
                 className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100"
               >
@@ -1460,10 +1411,10 @@ export default function LibraryPage() {
 
             <form onSubmit={handleCreateManualItem} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                <label htmlFor="manual-media-title" className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Title *
                 </label>
-                <input
+                <input id="manual-media-title" data-initial-focus
                   type="text"
                   required
                   value={newTitle}
@@ -1573,21 +1524,20 @@ export default function LibraryPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Quick Edit Modal */}
       {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white border border-stone-200 rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <ModalShell onClose={() => { if (!isUpdating) setEditingItem(null); }} labelledBy="edit-item-title" className="mm-panel max-w-lg space-y-4 p-5 sm:p-7">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="text-lg font-bold text-stone-900 flex items-center gap-2">
+              <h3 id="edit-item-title" className="flex items-center gap-2 text-xl font-semibold tracking-tight text-stone-900">
                 <Edit3 className="h-5 w-5 text-amber-600" />
                 <span>Edit Library Item</span>
               </h3>
               <button
                 type="button"
+                aria-label="Close edit form"
                 onClick={() => setEditingItem(null)}
                 className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
               >
@@ -1597,10 +1547,10 @@ export default function LibraryPage() {
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                <label htmlFor="edit-media-title" className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
                   Title *
                 </label>
-                <input
+                <input id="edit-media-title" data-initial-focus
                   type="text"
                   required
                   value={editTitle}
@@ -1762,19 +1712,21 @@ export default function LibraryPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </ModalShell>
       )}
 
+      {itemToolFailed && (
+        <div role="alert" className="fixed right-4 bottom-4 z-40 mx-4 rounded-xl border border-rose-200 bg-white p-4 text-sm text-rose-800 shadow-md">Couldn’t open the saved item tools.</div>
+      )}
       {/* Detail & Evidence Drawer */}
       {selectedItemDetail && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-xl bg-white border-l border-stone-200 shadow-2xl p-6 overflow-y-auto space-y-6">
+        <ModalShell onClose={() => setSelectedItemDetail(null)} labelledBy="library-detail-title" className="mm-panel mm-drawer space-y-6 p-5 sm:p-7">
           <div className="flex items-center justify-between pb-3 border-b border-stone-200">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-amber-700">
                 Item Inspection & Evidence
               </span>
-              <h2 className="text-xl font-bold text-stone-900 mt-0.5">{selectedItemDetail.title}</h2>
+              <h2 id="library-detail-title" className="mt-1 wrap-anywhere text-2xl font-semibold tracking-tight text-stone-900">{selectedItemDetail.title}</h2>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -1788,6 +1740,7 @@ export default function LibraryPage() {
               <button
                 type="button"
                 onClick={() => setSelectedItemDetail(null)}
+                aria-label="Close library details" data-initial-focus
                 className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="h-5 w-5" />
@@ -1867,20 +1820,20 @@ export default function LibraryPage() {
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-bold text-stone-900 flex items-center gap-2">
                 <ImageIcon className="h-4 w-4 text-amber-600" />
-                <span>Preserved Original Screenshots ({(selectedItemDetail.sources || []).length})</span>
+                <span>{selectedItemDetail.sources?.some((source) => !canPreviewSource(source.mime_type)) ? "Preserved Original Sources" : "Preserved Original Screenshots"} ({(selectedItemDetail.sources || []).length})</span>
               </h4>
               <button
                 type="button"
                 onClick={handleLoadAvailableSources}
                 className="text-xs text-amber-700 hover:text-amber-800 font-bold"
               >
-                + Attach Screenshot
+                + Attach Original
               </button>
             </div>
 
             {isLinkingOpen && (
               <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
-                <span className="text-xs font-bold text-stone-800">Select Existing Screenshot:</span>
+                <span className="text-xs font-bold text-stone-800">Select an existing source:</span>
                 <CustomSelect
                   value={selectedSourceToLink}
                   onChange={(val) => setSelectedSourceToLink(val)}
@@ -1931,7 +1884,8 @@ export default function LibraryPage() {
                         <Unlink className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    {src.signed_url && (
+                    {!canPreviewSource(src.mime_type) && <OriginalDownload id={src.id} filename={src.file_name} />}
+                    {src.signed_url && canPreviewSource(src.mime_type) && (
                       <div
                         onClick={() => setViewerImage({ url: src.signed_url || "", title: src.file_name })}
                         className="rounded-xl overflow-hidden border border-stone-200 bg-white cursor-pointer group/img relative"
@@ -1956,7 +1910,7 @@ export default function LibraryPage() {
               </div>
             )}
           </div>
-        </div>
+        </ModalShell>
       )}
       {/* Ask Your Library AI Modal */}
       <AskLibraryModal
@@ -2025,7 +1979,7 @@ export default function LibraryPage() {
       <QuickUploadModal
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
-        onUploadSuccess={refreshItems}
+        onUploadSuccess={reloadItems}
       />
     </div>
     </AuthGuard>

@@ -1,5 +1,9 @@
 import io
+import hashlib
+from datetime import datetime, timedelta
+from uuid import uuid4
 from PIL import Image
+from app.models.entities import LibraryItem, ProcessingJob, ProcessingRun
 
 
 def generate_test_image(color: str = "green") -> bytes:
@@ -75,6 +79,57 @@ def test_source_preservation_after_library_item_deletion(client):
     assert asset_res.json()["file_name"] == "preserved_screenshot.png"
 
 
+def test_saved_item_detail_exposes_original_and_only_owned_processing_history(client, db_session):
+    original = generate_test_image()
+    response = client.post("/api/v1/assets/upload", files={"files": ("evidence.png", original, "image/png")})
+    asset = response.json()["assets"][0]
+    job = db_session.get(ProcessingJob, asset["job_id"])
+    item_id = client.get(f"/api/v1/assets/{asset['asset_id']}").json()["library_items"][0]["id"]
+    item = db_session.get(LibraryItem, item_id)
+    other_owner = str(uuid4())
+    stamp = datetime(2026, 1, 1)
+    for i in range(33):
+        db_session.add(ProcessingRun(
+            id=str(uuid4()),
+            job_id=job.id,
+            user_id=item.user_id if i < 32 else other_owner,
+            source_asset_id=asset["asset_id"],
+            status="failed" if i == 31 else "completed",
+            ai_model_name="fixture-model",
+            prompt_version=f"fixture-{i}",
+            raw_response={"fixture_private": "not an evidence field"},
+            created_at=stamp + timedelta(seconds=i),
+        ))
+    db_session.commit()
+
+    detail = client.get(f"/api/v1/library/{item_id}")
+    assert detail.status_code == 200
+    payload = detail.json()
+    assert [source["id"] for source in payload["sources"]] == [asset["asset_id"]]
+    assert payload["sources"][0]["sha256_hash"] == hashlib.sha256(original).hexdigest()
+    assert client.get(f"/api/v1/assets/{asset['asset_id']}/file").content == original
+    history = payload["processing_history"]
+    assert len(history) == 30
+    assert [entry["prompt_version"] for entry in history] == [f"fixture-{i}" for i in range(31, 1, -1)]
+    assert history[0]["status"] == "failed"
+    assert "raw_response" not in history[0]
+    assert client.get(f"/api/v1/library/{item_id}", headers={"X-Dev-User-Id": other_owner}).status_code == 404
+
+
+def test_manual_text_capture_does_not_generate_search_link_or_job(client, db_session):
+    payload = {"title": "Private research notes", "content_type": "other", "subcategory": "Text note"}
+    assert client.post("/api/v1/library", json={**payload, "overview": "   "}).status_code == 422
+    assert client.post("/api/v1/library", json={**payload, "overview": "a" * 12001}).status_code == 422
+    text = "  A private first line.\nAn indented observation.  "
+    result = client.post("/api/v1/library", json={**payload, "overview": text})
+    assert result.status_code == 201
+    item = result.json()
+    assert item["overview"] == text
+    assert item["verification_status"] == "manual_entry"
+    assert item["direct_url"] is None
+    assert db_session.query(ProcessingJob).count() == 0
+
+
 def test_many_to_many_associations(client):
     # Upload 2 screenshots
     img1 = generate_test_image("blue")
@@ -119,8 +174,8 @@ def test_many_to_many_associations(client):
 
 
 def test_cross_user_association_prevention(client):
-    user_a = "user-a-assoc-1111"
-    user_b = "user-b-assoc-2222"
+    user_a = "00000000-0000-0000-0000-000000000105"
+    user_b = "00000000-0000-0000-0000-000000000106"
 
     # User A uploads asset
     img = generate_test_image()
@@ -155,7 +210,7 @@ def test_cross_user_association_prevention(client):
 
 
 def test_library_subcategory_and_direct_url(client):
-    user_id = "user-subcat-test"
+    user_id = "00000000-0000-0000-0000-000000000107"
     headers = {"X-Dev-User-Id": user_id}
 
     # Create books with different subcategories
@@ -202,7 +257,7 @@ def test_library_subcategory_and_direct_url(client):
 
 
 def test_upload_directly_adds_to_library_and_has_screenshot_url(client):
-    user_id = "user-direct-library-test"
+    user_id = "00000000-0000-0000-0000-000000000108"
     headers = {"X-Dev-User-Id": user_id}
 
     img = generate_test_image("purple")
@@ -230,7 +285,7 @@ def test_upload_directly_adds_to_library_and_has_screenshot_url(client):
 
 
 def test_library_verification_endpoints(client):
-    user_id = "user-verification-test"
+    user_id = "00000000-0000-0000-0000-000000000109"
     headers = {"X-Dev-User-Id": user_id}
 
     # Upload two screenshots, each directly creating a library item in verified state
@@ -276,4 +331,3 @@ def test_library_verification_endpoints(client):
     assert patch_res.status_code == 200
     assert patch_res.json()["title"] == "Updated Title"
     assert patch_res.json()["user_rating"] == 9
-

@@ -98,7 +98,8 @@ export async function PATCH(
       .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ detail: error.message }, { status: 500 });
+      console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
     }
     if (!updated) {
       return NextResponse.json({ detail: "Candidate not found" }, { status: 404 });
@@ -106,9 +107,10 @@ export async function PATCH(
 
     return NextResponse.json(updated);
   } catch (err: unknown) {
+    console.error("[Review] Candidate update failed", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
-      { detail: err instanceof Error ? err.message : "Update failed" },
-      { status: 400 }
+      { detail: "Could not update this candidate. Please try again." },
+      { status: 500 }
     );
   }
 }

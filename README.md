@@ -22,6 +22,7 @@
 - **Human Verification Center**: Uncertain matches route to `/review` for side-by-side inspection with original screenshots, authoritative external provider cards, and explainability pills.
 - **Enterprise RAG ("Ask Your Library")**: Natural language semantic search and grounded Q&A over personal media records and user notes using `pgvector`.
 - **LLM Observability**: Prompt versioning, latency tracking, token consumption, and automated regression benchmark suites.
+- **Private News and Briefings**: Manually refresh vetted publisher headlines, search by topic or region, save articles, and revisit briefing snapshots. The News workspace requires FastAPI and does not use Gemini.
 
 ---
 
@@ -30,10 +31,12 @@
 MediaMind is organized as a production-grade modular monolith:
 - `FE/`: Next.js 15 App Router, TypeScript, Tailwind CSS, shadcn/ui.
 - `BE/`: FastAPI REST API, persistent background queue worker, AI and metadata adapters.
-- `migrations/`: Chronological, reproducible SQL migrations (001 through 007).
+- `migrations/`: Chronological, reproducible PostgreSQL migrations; see the [migration runner guide](docs/migration-runner.md).
 - `docs/`: In-depth architectural specifications, ADRs, database diagrams, and evaluation reports.
 
 See [docs/architecture.md](docs/architecture.md) for full architectural documentation.
+See [Runtime ownership and Phase 1 gate](docs/runtime-contract.md) for how the Next and FastAPI modes coexist during the personal-workspace expansion.
+See [Acceptance audit](docs/acceptance.md) for the verified checks, deploy prerequisites and known limitations.
 
 ---
 
@@ -84,6 +87,16 @@ python -m app.worker.runner --run-once
 ```
 
 #### 3. Frontend Setup
+
+The public landing page is at `/`. Signed-in visits to `/` and the default sign-in flow open `/dashboard`. The dashboard shows whole-library totals, recent items, and screenshot processing status, and offers quick upload. Search filters the recent items as you type; press Enter to search the full library. The existing `/upload` and `/review` links still open the corresponding library views.
+
+Open a saved item from the dashboard or library to reach its private `/library/{id}` page. It shows preserved screenshots and recorded processing runs and links to the existing metadata and screenshot management tools.
+
+Use the item page to add tags or collections, favorite an item, or archive it. The library can filter its paginated results by tag, collection, favorite, and archive status. Archiving hides the item from the default library view without deleting its original sources.
+
+With FastAPI configured, `/intelligence` answers library questions and summarizes or compares selected items. It uses verified and manually added records, links responses to their saved evidence, and works without Gemini. Each request can opt in to sending limited evidence to Gemini; this is off by default. The older Ask AI modal remains available.
+
+Use `/capture` for single or batch screenshots and manual text notes. Notes are saved without an extraction job or generated web search link. With FastAPI configured, Capture also imports public HTML/plain-text pages and PDF or UTF-8 text files. Documents and webpage snapshots retain the original bytes and are only offered as downloads. PDFs are not parsed, and there’s no support for webpages that require sign-in or scripts.
 ```bash
 cd FE
 npm install
@@ -102,12 +115,14 @@ Visit:
 
 ## 🧪 Verification & Testing Suite
 
-| Test Suite | Command | Coverage | Status |
-|---|---|---|---|
-| **Backend Tests** | `pytest BE/tests` | 107 unit & integration tests | ✅ 100% Passed |
-| **Frontend Tests** | `cd FE && npm test` | 5 vitest unit tests | ✅ 100% Passed |
-| **TypeScript Check** | `cd FE && npx tsc --noEmit` | Strict type validation | ✅ 0 Errors |
-| **Production Build** | `cd FE && npm run build` | Turbopack compilation | ✅ 6 Routes Passed |
+| Check | Command | What it covers |
+|---|---|---|
+| **Backend tests** | `cd BE && python -m pytest tests` | Local API, processing, retrieval, and authorization tests |
+| **Frontend tests** | `cd FE && npm test -- --maxWorkers=1` | Components, authentication, account-scoped API caching, and route handlers |
+| **TypeScript and lint** | `cd FE && npx tsc --noEmit && npm run lint` | Type checking and lint rules |
+| **Production build** | `cd FE && npm run build` | Next.js route compilation |
+
+Use the explicit `tests` path for the local backend suite. The PostgreSQL RLS scripts under `BE/scripts/` require an intentionally selected disposable Supabase/PostgreSQL instance and write test fixtures; don't run them against production. Check the public landing page and About page without configuring Supabase; private workspace features need a test Supabase project and backend.
 
 ---
 
@@ -129,9 +144,9 @@ Visit:
 
 ### 1. Database & Storage (Supabase)
 1. Create a Supabase project at [supabase.com](https://supabase.com).
-2. Execute SQL migrations in order from `migrations/001_initial_schema.sql` through `migrations/008_auto_confirm_users.sql`.
+2. Execute the numbered SQL migrations in order, skipping obsolete migration 008 on new databases. Apply migration 010 before starting the Python worker, and migration 011 to remove the legacy email auto-confirm trigger.
 3. Create a private storage bucket named `screenshots`.
-4. **Email Confirmation**: In Supabase Dashboard, navigate to **Authentication > Providers > Email** and turn OFF **Confirm email** so users can sign up and directly access their library without email confirmation.
+4. **Email confirmation**: Enable **Confirm email** under **Authentication > Providers > Email**. Set the Supabase Site URL and allowed redirect URLs for the frontend so users can return from the confirmation email.
 
 ### 2. Backend API & Worker (Render / Railway / Fly.io / Docker)
 - **Using Docker**: Deploy with the production multi-stage `BE/Dockerfile` which automatically launches both FastAPI and the worker runner.
@@ -140,6 +155,7 @@ Visit:
   - Worker: `python -m app.worker.runner`
   - Or unified single container: `python run.py --no-reload` (auto-detects cloud `$PORT` and `$HOST`).
 - **Required Env**: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `BACKEND_CORS_ORIGINS`.
+- **CORS origins**: Set `BACKEND_CORS_ORIGINS` to a JSON array or a comma-separated list of frontend origins.
 
 ### 3. Frontend (Vercel / Docker)
 1. **Vercel**: Connect repository, set root directory to `FE`.

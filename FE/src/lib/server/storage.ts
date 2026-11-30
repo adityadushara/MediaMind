@@ -42,6 +42,9 @@ export function getStorageClient(fallback: SupabaseClient): SupabaseClient {
 }
 
 let bucketState: "unknown" | "ready" | "missing" = "unknown";
+/** A "missing" answer expires so a bucket created later is picked up without a redeploy. */
+let bucketCheckedAt = 0;
+const MISSING_BUCKET_TTL_MS = 60_000;
 let bucketInitPromise: Promise<boolean> | null = null;
 
 /**
@@ -50,7 +53,7 @@ let bucketInitPromise: Promise<boolean> | null = null;
  */
 export async function ensureStorageBucket(db: SupabaseClient): Promise<boolean> {
   if (bucketState === "ready") return true;
-  if (bucketState === "missing") return false;
+  if (bucketState === "missing" && Date.now() - bucketCheckedAt < MISSING_BUCKET_TTL_MS) return false;
   if (bucketInitPromise) return bucketInitPromise;
 
   bucketInitPromise = (async () => {
@@ -90,10 +93,12 @@ export async function ensureStorageBucket(db: SupabaseClient): Promise<boolean> 
           "or configure SUPABASE_SERVICE_ROLE_KEY so MediaMind can create it automatically."
       );
       bucketState = "missing";
+      bucketCheckedAt = Date.now();
       return false;
     } catch (err) {
       console.warn(`[Storage] Bucket check failed: ${String(err)}`);
       bucketState = "missing";
+      bucketCheckedAt = Date.now();
       return false;
     }
   })().finally(() => {
@@ -104,7 +109,7 @@ export async function ensureStorageBucket(db: SupabaseClient): Promise<boolean> 
 }
 
 export interface StorageUploadResult {
-  /** Storage object path, or an inline data URL when storage is unavailable. */
+  /** Storage object path inside the private bucket. */
   path: string;
   storedInBucket: boolean;
 }
@@ -130,12 +135,14 @@ export async function uploadImage(
     console.warn(`[Storage] Upload failed for '${objectPath}': ${error.message}`);
   }
 
-  // Preserve evidence inline rather than losing the screenshot.
-  return {
-    path: `data:${contentType};base64,${buffer.toString("base64")}`,
-    storedInBucket: false,
-  };
+  // Never persist a multi-megabyte inline copy: surface the failure so the user
+  // can retry once storage is healthy again.
+  throw new StorageUnavailableError(
+    "Storage is temporarily unavailable. Your file was not saved; try again in a moment."
+  );
 }
+
+export class StorageUnavailableError extends Error {}
 
 /**
  * Storage object paths are bucket-relative, but rows written before the fix

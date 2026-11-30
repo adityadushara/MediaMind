@@ -110,7 +110,7 @@ def test_candidate_detail_and_update(client: TestClient, db_session: Session):
     asset = SourceAsset(
         id=asset_id,
         user_id=user_id,
-        file_path="screenshots/detail.jpg",
+        file_path=f"screenshots/{user_id}/{asset_id}.jpg",
         file_name="detail.jpg",
         file_size_bytes=500,
         mime_type="image/jpeg",

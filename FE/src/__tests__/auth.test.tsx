@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { AuthModal } from "@/components/auth/AuthModal";
 import * as authContext from "@/context/AuthContext";
 
@@ -57,7 +57,7 @@ describe("AuthModal Component", () => {
   });
 
   it("submits sign in form with provided credentials", async () => {
-    mockSignIn.mockResolvedValueOnce({ error: null });
+    mockSignIn.mockResolvedValueOnce({ status: "authenticated" });
 
     render(<AuthModal />);
 
@@ -72,6 +72,7 @@ describe("AuthModal Component", () => {
     fireEvent.click(submitBtn);
 
     expect(mockSignIn).toHaveBeenCalledWith("test@example.com", "password123");
+    await waitFor(() => expect((passwordInput as HTMLInputElement).value).toBe(""));
   });
 
   it("requires full name when submitting sign up form", async () => {
@@ -107,14 +108,8 @@ describe("AuthModal Component", () => {
     expect(mockSignUp).not.toHaveBeenCalled();
   });
 
-  it("submits sign up form and logs in directly without requiring email confirmation", async () => {
-    mockSignUp.mockResolvedValueOnce({
-      error: null,
-      data: {
-        user: { id: "user-123", email: "new@example.com" },
-        session: { access_token: "token-abc" },
-      },
-    });
+  it("clears signup credentials when the provider returns a session", async () => {
+    mockSignUp.mockResolvedValueOnce({ status: "authenticated" });
 
     vi.spyOn(authContext, "useAuth").mockReturnValue({
       user: null,
@@ -143,11 +138,14 @@ describe("AuthModal Component", () => {
     fireEvent.click(submitBtn);
 
     expect(mockSignUp).toHaveBeenCalledWith("new@example.com", "password123", "Jane Doe");
+    await waitFor(() => expect((passwordInput as HTMLInputElement).value).toBe(""));
+    expect(mockSignIn).not.toHaveBeenCalled();
   });
 
   it("shows helpful guidance when Supabase returns email not confirmed error", async () => {
     mockSignIn.mockResolvedValueOnce({
-      error: new Error("Email not confirmed"),
+      status: "confirmation_pending",
+      message: "Check your email for a confirmation link, then sign in.",
     });
 
     render(<AuthModal />);
@@ -162,6 +160,6 @@ describe("AuthModal Component", () => {
     fireEvent.click(submitBtn);
 
     expect(mockSignIn).toHaveBeenCalledWith("test@example.com", "password123");
-    expect(await screen.findByText(/Email confirmation is still enabled in your Supabase project/i)).toBeDefined();
+    expect((await screen.findByRole("status")).textContent).toMatch(/Check your email/i);
   });
 });

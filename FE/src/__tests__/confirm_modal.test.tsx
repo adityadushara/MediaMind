@@ -117,7 +117,7 @@ describe("ConfirmModal Component", () => {
       />
     );
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });

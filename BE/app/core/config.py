@@ -1,9 +1,8 @@
 import json
-import os
 from pathlib import Path
-from typing import List, Union
+from typing import Annotated
 from pydantic import Field, AliasChoices, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -17,12 +16,13 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
+    ENABLE_LOCAL_DEV_AUTH: bool = False
 
     # Supabase Configuration
     SUPABASE_URL: str = Field(default="https://placeholder.supabase.co")
     SUPABASE_ANON_KEY: str = Field(default="placeholder-anon-key")
     SUPABASE_SERVICE_ROLE_KEY: str = Field(default="placeholder-service-key")
-    SUPABASE_JWT_SECRET: str = Field(default="", description="Supabase project JWT secret for signature verification")
+    SUPABASE_JWT_SECRET: str = Field(default="", description="Optional HS256 signing secret for local test fixtures")
     SUPABASE_STORAGE_BUCKET: str = "screenshots"
 
     # Database Configuration
@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     GEMINI_PROMPT_VERSION: str = Field(default="v1.0.0")
     GEMINI_REQUEST_TIMEOUT: int = Field(default=30)
     GEMINI_MAX_OUTPUT_TOKENS: int = Field(default=4096)
+    AUTO_ACCEPT_CONFIDENCE: float = Field(default=0.8, description="Model confidence at or above which an identified item is marked AI accepted instead of needs review")
     GEMINI_TEMPERATURE: float = Field(default=0.1)
 
     @property
@@ -73,26 +74,19 @@ class Settings(BaseSettings):
     LOCAL_STORAGE_PATH: str = "./storage_data"
 
     # CORS
-    BACKEND_CORS_ORIGINS: List[str] = [
+    BACKEND_CORS_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
-    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+    def assemble_cors_origins(cls, v: object) -> object:
         if isinstance(v, str):
             v = v.strip()
-            if not v:
-                return []
-            if v.startswith("[") and v.endswith("]"):
-                try:
-                    return json.loads(v)
-                except Exception:
-                    pass
+            if v.startswith("["):
+                return json.loads(v)
             return [origin.strip() for origin in v.split(",") if origin.strip()]
-        elif isinstance(v, (list, tuple)):
-            return list(v)
         return v
 
     @field_validator("DATABASE_URL", mode="before")

@@ -1,9 +1,23 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from "react";
-import { User, Session, AuthError } from "@supabase/supabase-js";
+import type { User, Session } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
-import { setCachedAccessToken } from "@/lib/api";
+import { invalidateApiCache, setCachedAccessToken } from "@/lib/api";
+
+type AuthResult =
+  | { status: "authenticated" }
+  | { status: "confirmation_pending" | "error"; message: string };
+
+const confirmationPending: AuthResult = {
+  status: "confirmation_pending",
+  message: "Check your email for a confirmation link, then sign in. If you don't see it, check your spam folder.",
+};
+
+const authUnavailable: AuthResult = {
+  status: "error",
+  message: "Supabase is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and ANON key.",
+};
 
 export interface AuthContextType {
   user: User | null;
@@ -14,12 +28,12 @@ export interface AuthContextType {
   authModalMode: "signin" | "signup";
   openAuthModal: (mode?: "signin" | "signup") => void;
   closeAuthModal: () => void;
-  signIn: (email: string, password: string) => Promise<{ error: AuthError | Error | null }>;
+  signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (
     email: string,
     password: string,
     displayName?: string
-  ) => Promise<{ error: AuthError | Error | null; data: { user: User | null; session: Session | null } | null }>;
+  ) => Promise<AuthResult>;
   signOut: () => Promise<void>;
 }
 
@@ -32,8 +46,8 @@ const defaultAuthContext: AuthContextType = {
   authModalMode: "signin",
   openAuthModal: () => {},
   closeAuthModal: () => {},
-  signIn: async () => ({ error: null }),
-  signUp: async () => ({ error: null, data: null }),
+  signIn: async () => authUnavailable,
+  signUp: async () => authUnavailable,
   signOut: async () => {},
 };
 
@@ -48,6 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let authEventReceived = false;
 
     async function initAuth() {
       if (!isSupabaseConfigured) {
@@ -55,13 +70,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // Never leave the whole app on the auth spinner: race the provider with a deadline.
+      const deadline = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Auth check timed out")), 10000)
+      );
       try {
-        const { data, error } = await supabase.auth.getSession();
+        const result = await Promise.race([supabase.auth.getSession(), deadline]);
+        const { data, error } = result;
         if (error) {
           console.warn("Error fetching Supabase session:", error.message);
         }
-        if (isMounted) {
-          setCachedAccessToken(data.session?.access_token || null);
+        if (isMounted && !authEventReceived) {
+          setCachedAccessToken(data.session?.access_token ?? null, data.session?.user.id ?? null);
           setSession(data.session);
           setUser(data.session?.user ?? null);
           setIsLoading(false);
@@ -80,7 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, currentSession) => {
       if (!isMounted) return;
-      setCachedAccessToken(currentSession?.access_token || null);
+      authEventReceived = true;
+      setCachedAccessToken(currentSession?.access_token ?? null, currentSession?.user.id ?? null);
       setSession(currentSession);
       setUser(currentSession?.user ?? null);
       setIsLoading(false);
@@ -102,23 +123,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signIn = useCallback(
-    async (email: string, password: string): Promise<{ error: AuthError | Error | null }> => {
-      if (!isSupabaseConfigured) {
-        return {
-          error: new Error("Supabase is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and ANON key."),
-        };
-      }
+    async (email: string, password: string): Promise<AuthResult> => {
+      if (!isSupabaseConfigured) return authUnavailable;
       try {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
-        if (!error) {
-          closeAuthModal();
+        if (error) {
+          const isUnconfirmed = error.code === "email_not_confirmed" ||
+            (!error.code && error.message.trim().toLowerCase() === "email not confirmed");
+          return isUnconfirmed
+            ? confirmationPending
+            : { status: "error", message: error.message };
         }
-        return { error };
+        if (!data.session) return { status: "error", message: "Sign in did not start a session. Please try again." };
+        closeAuthModal();
+        return { status: "authenticated" };
       } catch (err) {
-        return { error: err instanceof Error ? err : new Error("Sign in failed") };
+        return { status: "error", message: err instanceof Error ? err.message : "Sign in failed." };
       }
     },
     [closeAuthModal]
@@ -129,21 +152,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string,
       password: string,
       displayName?: string
-    ): Promise<{
-      error: AuthError | Error | null;
-      data: { user: User | null; session: Session | null } | null;
-    }> => {
-      if (!isSupabaseConfigured) {
-        return {
-          error: new Error("Supabase is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and ANON key."),
-          data: null,
-        };
-      }
+    ): Promise<AuthResult> => {
+      if (!isSupabaseConfigured) return authUnavailable;
       if (!displayName || !displayName.trim()) {
-        return {
-          error: new Error("Please enter your full name."),
-          data: null,
-        };
+        return { status: "error", message: "Please enter your full name." };
       }
       try {
         const { data, error } = await supabase.auth.signUp({
@@ -155,28 +167,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             },
           },
         });
-        if (error) {
-          return { error, data: null };
-        }
-        if (data.session) {
-          closeAuthModal();
-          return { error: null, data };
-        }
-        // If session was not directly returned, attempt immediate direct sign-in so user does not need to verify email
-        const signInRes = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInRes.data?.session) {
-          closeAuthModal();
-          return { error: null, data: signInRes.data };
-        }
-        return { error: signInRes.error || null, data };
+        if (error) return { status: "error", message: error.message };
+        if (!data.session) return confirmationPending;
+        closeAuthModal();
+        return { status: "authenticated" };
       } catch (err) {
-        return {
-          error: err instanceof Error ? err : new Error("Sign up failed"),
-          data: null,
-        };
+        return { status: "error", message: err instanceof Error ? err.message : "Sign up failed." };
       }
     },
     [closeAuthModal]
@@ -184,6 +180,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     setCachedAccessToken(null);
+    invalidateApiCache();
     if (!isSupabaseConfigured) {
       setUser(null);
       setSession(null);
@@ -191,10 +188,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       await supabase.auth.signOut();
-      setUser(null);
-      setSession(null);
     } catch (err) {
       console.warn("Sign out error:", err);
+    } finally {
+      setUser(null);
+      setSession(null);
     }
   }, []);
 
@@ -226,7 +224,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <React.Fragment key={user?.id ?? "guest"}>{children}</React.Fragment>
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextType {

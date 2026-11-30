@@ -29,7 +29,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#FBF9F5] text-stone-900 selection:bg-amber-100 selection:text-amber-900">
+      <body className="flex min-h-full flex-col bg-stone-50 text-stone-900 selection:bg-amber-200 selection:text-amber-900">
         <AuthProvider>
           {children}
           <AuthModal />

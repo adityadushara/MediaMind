@@ -169,18 +169,18 @@ function describeItem(item: LinkedItem, index: number): string {
   }`;
 }
 
-function fallbackAnswer(query: string, matched: LinkedItem[]): string {
+function fallbackAnswer(matched: LinkedItem[]): string {
   if (matched.length === 0) {
-    return `Nothing in your library covers **'${query}'** yet.`;
+    return "I couldn't find any matches in your library for this question.";
   }
   const list = matched
     .map(
       (item) =>
-        `- [${item.title}](${item.direct_url}) — ${item.creator || "Unknown creator"} ` +
-        `(${item.content_type}${item.subcategory ? ` · ${item.subcategory}` : ""})`
+        `• ${item.title}${item.creator ? ` by ${item.creator}` : ""} ` +
+        `(${(item.content_type || "other").replace(/_/g, " ")}${item.subcategory ? ` · ${item.subcategory}` : ""})`
     )
     .join("\n");
-  return `Based on your library, here are the most relevant items for **'${query}'**:\n\n${list}`;
+  return `Here are the most relevant matches from your library:\n\n${list}`;
 }
 
 interface ParsedModelReply {
@@ -326,6 +326,9 @@ export async function POST(req: NextRequest) {
   if (!query) {
     return NextResponse.json({ detail: "Query is required" }, { status: 400 });
   }
+  if (query.length > 500) {
+    return NextResponse.json({ detail: "Query must be 500 characters or fewer" }, { status: 400 });
+  }
 
   const [{ data: items, error }, { data: assets }] = await Promise.all([
     db
@@ -343,7 +346,8 @@ export async function POST(req: NextRequest) {
   ]);
 
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   const library = (items || []).map((item) => withLinks(item as LibraryRow));
@@ -401,13 +405,13 @@ ${query}
 
 === HOW TO ANSWER ===
 1. Read the whole library above before answering. If items in it answer the question, answer from
-   them only: name exact titles, mention the creator, and include each item's link as a markdown link.
+   them only: name exact titles and mention the creator. Saved items are linked separately.
    Do not claim the library contains something it does not.
 2. If the library does not contain what they are asking about, say so in one short sentence, then
    answer the question itself accurately and helpfully from general knowledge, as an expert would.
 3. When the question is about a specific book, film, show, video, course or podcast that is NOT in
    the library, also propose it as a catalog entry so they can save it.
-4. Be concise and concrete. No filler, no apologies, no repeating the question.
+4. Write the answer in plain text, without Markdown, HTML, or URLs. Be concise and concrete.
 
 Then end your reply with a single JSON object on its own line, exactly this shape:
 ${SUGGESTION_SCHEMA_HINT}
@@ -451,7 +455,7 @@ unless you are proposing a specific title that is missing from the library.`;
   let libraryCovered = reply?.libraryCovered ?? false;
 
   if (!answer) {
-    answer = fallbackAnswer(query, matched);
+    answer = fallbackAnswer(matched);
     modelName = "keyword-fallback";
     libraryCovered = matched.length > 0;
   }

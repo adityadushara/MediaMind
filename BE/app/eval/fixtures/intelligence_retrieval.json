@@ -1,0 +1,25 @@
+{
+  "items": [
+    {"key": "atomic", "title": "Atomic Habits", "creator": "James Clear", "content_type": "book", "subcategory": "habits", "overview": "A guide to building better habits with small changes."},
+    {"key": "ocean", "title": "The Deep Blue", "creator": "Hana Ito", "content_type": "documentary", "overview": "Life around coral reefs and deep-sea vents."},
+    {"key": "ocean_course", "title": "Ocean Ecology", "content_type": "course", "overview": "An introduction to kelp forests and coral conservation."},
+    {"key": "dune", "title": "Dune: Part Two", "creator": "Denis Villeneuve", "content_type": "movie", "verification_status": "manual_entry"},
+    {"key": "focus", "title": "Focus Time", "content_type": "podcast", "notes": ["An interview that explains the Pomodoro technique."]},
+    {"key": "thread", "title": "The Golden Thread", "content_type": "book", "notes": ["A signed reference https://private.example.com/storage/v1/object/sign/screenshots/test.png?token=synthetic-demo and a local one /api/v1/assets/media/screenshot.png"]},
+    {"key": "review", "title": "Pomodoro Mastery", "content_type": "course", "verification_status": "unverified"},
+    {"key": "archive", "title": "Pomodoro Archive", "content_type": "youtube_video", "archived": true},
+    {"key": "outside", "title": "Pomodoro Secrets", "content_type": "book", "other_owner": true}
+  ],
+  "queries": [
+    {"question": "What did I save by James Clear?", "relevant": ["atomic"]},
+    {"question": "Can you find Dune Part Two?", "relevant": ["dune"]},
+    {"question": "Which saved media covers coral?", "relevant": ["ocean", "ocean_course"]},
+    {"question": "Where did I note the Pomodoro technique?", "relevant": ["focus"]},
+    {"question": "Do I have a course on kelp forests?", "relevant": ["ocean_course"]},
+    {"question": "Show me my library", "relevant": []},
+    {"question": "How many books are in my library?", "relevant": []},
+    {"question": "What have I saved about astrophotography?", "relevant": []},
+    {"question": "What did I save on art?", "relevant": []},
+    {"question": "What about synthetic demo?", "relevant": []}
+  ]
+}

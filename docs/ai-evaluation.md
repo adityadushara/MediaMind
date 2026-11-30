@@ -7,6 +7,10 @@
 3. **Traceability**: Every AI inference records `ai_model_name`, `prompt_version`, token usage, execution time, and extracted confidence.
 4. **Regression Guard**: Previously failed or misidentified screenshots are added to a curated evaluation dataset to prevent regressions across prompt iterations.
 
+For Ask Library, verify the no-Gemini fallback separately from model-generated answers: the answer is plain text, while citations are returned as structured matching items and rendered as separate links. The fallback check does not measure live answer quality.
+
+The FastAPI Intelligence workflow has separate checks for retrieval and synthesis. Labelled fixture queries exercise expected item IDs, older matches, relevant notes, no-evidence queries, and account isolation. Adapter tests simulate provider failure and invalid output. The service accepts citations only from the authorized evidence set and falls back when a comparison leaves out any selected item. Passing these checks does not establish the factual accuracy of live Gemini answers. Analysis records are kept only in the open page; logs record outcome and usage metrics without questions, notes, prompts, or item identifiers.
+
 ---
 
 ## 2. Evaluation Metrics

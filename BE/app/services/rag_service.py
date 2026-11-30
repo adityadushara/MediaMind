@@ -1,6 +1,9 @@
-import time
 import logging
+import time
+from threading import BoundedSemaphore
 from typing import List, Optional, Tuple
+
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
@@ -11,6 +14,7 @@ from app.core.config import settings
 from app.services.entity_resolution import normalize_title, token_sort_similarity
 
 logger = logging.getLogger(__name__)
+GEMINI_SLOTS = BoundedSemaphore(2)
 
 
 class RAGService:
@@ -96,11 +100,11 @@ class RAGService:
             return RAGQueryResponse(
                 query=request.query,
                 answer=(
-                    f"I couldn't find any records in your personal library matching **'{request.query}'**.\n\n"
+                    "I couldn't find any records in your personal library matching this question.\n\n"
                     "You can try asking by:\n"
-                    "• **Topic / Subcategory** (e.g. *'Show me my psychology books'* or *'Any tech podcasts?'*)\n"
-                    "• **Creator / Author** (e.g. *'What did I save by James Clear?'*)\n"
-                    "• **Media Type** (e.g. *'What YouTube videos have I saved?'*)"
+                    "• Topic: Show me my psychology books.\n"
+                    "• Creator: What did I save by James Clear?\n"
+                    "• Media type: What YouTube videos have I saved?"
                 ),
                 matched_items=[],
                 duration_ms=duration_ms,
@@ -127,47 +131,51 @@ class RAGService:
             "You are MediaMind's AI Library Assistant. A user is asking a question about their personal saved media library.\n"
             "Answer the question helpfully and concisely using ONLY the provided verified library items below.\n"
             "Mention the exact titles, creators, and why they answer the user's question.\n"
-            "Include markdown links to their direct URLs when mentioning them.\n\n"
+            "Write in plain text without Markdown, HTML, or URLs. Saved items are linked separately.\n\n"
             f"=== USER'S VERIFIED LIBRARY ITEMS ===\n{context_text}\n\n"
             f"User Question: {request.query}\n\n"
             "Assistant Answer:"
         )
 
-        # 3. Generate answer via Gemini (fast inference)
+        # 3. Generate answer via Gemini (fast inference), off the event loop and capacity-gated
         answer = None
-        if self.api_key and self.api_key.strip():
+        if self.api_key and self.api_key.strip() and GEMINI_SLOTS.acquire(blocking=False):
             try:
                 from google import genai
                 from google.genai import types
 
                 client = genai.Client(api_key=self.api_key)
-                response = client.models.generate_content(
-                    model=self.model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.2,
-                        max_output_tokens=500,
-                    ),
-                )
+
+                def _generate():
+                    return client.models.generate_content(
+                        model=self.model_name,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            temperature=0.2,
+                            max_output_tokens=500,
+                        ),
+                    )
+
+                response = await run_in_threadpool(_generate)
                 if response and response.text:
                     answer = response.text.strip()
-            except Exception as e:
-                logger.warning(f"Gemini RAG call failed ({e}), using grounded template fallback")
+            except Exception as exc:
+                logger.warning("Gemini RAG call failed (%s); using grounded template", type(exc).__name__)
+            finally:
+                GEMINI_SLOTS.release()
+        elif self.api_key and self.api_key.strip():
+            logger.info("Gemini RAG capacity is busy; using the grounded template")
 
         # Fallback synthesis if offline or API key missing
         if not answer:
             bullet_points = []
             for item in matched_items:
-                link_md = f"[{item.title}]({item.direct_url})" if item.direct_url else f"**{item.title}**"
-                creator_str = f" by *{item.creator}*" if item.creator else ""
-                bullet_points.append(f"• {link_md}{creator_str} (`{item.content_type}` · {item.subcategory or 'General'})")
+                creator = f" by {item.creator}" if item.creator else ""
+                content_type = item.content_type.replace("_", " ")
+                subcategory = f" · {item.subcategory}" if item.subcategory else ""
+                bullet_points.append(f"• {item.title}{creator} ({content_type}{subcategory})")
 
-            items_list = "\n".join(bullet_points)
-            answer = (
-                f"Based on your library, here are the most relevant items for **'{request.query}'**:\n\n"
-                f"{items_list}\n\n"
-                "You can click on any title to open the direct link immediately."
-            )
+            answer = "Here are the most relevant matches from your library:\n\n" + "\n".join(bullet_points)
 
         duration_ms = int((time.monotonic() - start_time) * 1000)
 

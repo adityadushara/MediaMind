@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
+import Link from "next/link";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import {
@@ -13,8 +14,10 @@ import {
 } from "@/lib/api";
 import { CustomSelect, SelectOption } from "@/components/ui/CustomSelect";
 import { ImageViewerModal } from "@/components/ui/ImageViewerModal";
-import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { ConfirmModal, ModalShell } from "@/components/ui/ConfirmModal";
 import { AuthGuard } from "@/components/auth/AuthGuard";
+import { OriginalDownload } from "@/components/library/OriginalDownload";
+import { canPreviewSource } from "@/lib/sourceMedia";
 import { useAuth } from "@/context/AuthContext";
 import {
   SourceAsset,
@@ -23,6 +26,7 @@ import {
 } from "@/types";
 import {
   Image as ImageIcon,
+  FileText,
   RefreshCw,
   Clock,
   CheckCircle2,
@@ -31,8 +35,9 @@ import {
   RotateCcw,
   ExternalLink,
   X,
-  Filter,
-  ArrowUpDown,
+  Plus,
+  ArrowRight,
+  SlidersHorizontal,
   BookOpen,
   ZoomIn,
   Trash2,
@@ -45,6 +50,7 @@ const SOURCES_STATUS_OPTIONS: SelectOption[] = [
   { value: "awaiting_identification", label: "Ready for AI" },
   { value: "identified", label: "Identified" },
   { value: "needs_review", label: "Needs Review" },
+  { value: "unidentified", label: "Unidentified" },
   { value: "failed", label: "Failed" },
 ];
 
@@ -63,6 +69,8 @@ export default function SourcesPage() {
   const [isLoading, setIsLoading] = useState(
     () => peekCachedList<{ items?: SourceAsset[] }>("/api/v1/assets") === null
   );
+  const [loadFailed, setLoadFailed] = useState(false);
+  const fetchSequence = useRef(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
@@ -107,7 +115,7 @@ export default function SourcesPage() {
       await loadSources({ silent: true });
     } catch (err) {
       showToast(
-        "Failed to delete screenshot: " + (err instanceof Error ? err.message : String(err)),
+        "Failed to delete source: " + (err instanceof Error ? err.message : String(err)),
         "error"
       );
       // Put the list back in sync with the server after a failed delete.
@@ -120,6 +128,7 @@ export default function SourcesPage() {
   const loadSources = useCallback(
     async (options?: { silent?: boolean }) => {
       if (!user) return;
+      const sequence = ++fetchSequence.current;
       if (!options?.silent) setIsLoading(true);
       try {
         const res = await getSourceAssets({
@@ -130,12 +139,14 @@ export default function SourcesPage() {
           offset: page * limit,
         });
         const rawItems = res?.items || [];
+        if (sequence !== fetchSequence.current) return;
         setAssets(Array.isArray(rawItems) ? rawItems : []);
         setTotalCount(res?.total || 0);
+        setLoadFailed(false);
       } catch {
-        // keep existing
+        if (sequence === fetchSequence.current && !options?.silent) setLoadFailed(true);
       } finally {
-        if (!options?.silent) setIsLoading(false);
+        if (sequence === fetchSequence.current) setIsLoading(false);
       }
     },
     [user, searchQuery, statusFilter, sortOrder, page]
@@ -146,6 +157,7 @@ export default function SourcesPage() {
   useEffect(() => {
     if (isAuthLoading) return;
     if (!user) {
+      fetchSequence.current++;
       queueMicrotask(() => {
         setAssets([]);
         setTotalCount(0);
@@ -257,12 +269,13 @@ export default function SourcesPage() {
   const totalPages = Math.ceil(totalCount / limit);
 
   return (
-    <AuthGuard featureName="Saved Screenshots Vault">
-      <div className="min-h-screen bg-[#FBF9F5] text-stone-900 flex">
+    <AuthGuard featureName="Saved Sources">
+      <div className="flex min-h-screen bg-stone-50 text-stone-900">
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0">
         <Header
+          searchLabel="Search originals"
           searchQuery={searchQuery}
           onSearchChange={(q) => {
             setSearchQuery(q);
@@ -270,10 +283,10 @@ export default function SourcesPage() {
           }}
         />
 
-        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">
+        <main className="mm-workspace">
           {/* Toast Notification */}
           {toast && (
-            <div
+            <div role={toast.type === "error" ? "alert" : "status"}
               className={`p-4 rounded-2xl border flex items-center justify-between text-sm transition-all duration-300 shadow-md ${
                 toast.type === "success"
                   ? "bg-emerald-50 border-emerald-300 text-emerald-900"
@@ -290,6 +303,7 @@ export default function SourcesPage() {
               </div>
               <button
                 type="button"
+                aria-label="Dismiss notification"
                 onClick={() => setToast(null)}
                 className="text-stone-400 hover:text-stone-700 cursor-pointer"
               >
@@ -299,35 +313,38 @@ export default function SourcesPage() {
           )}
 
           {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
+          <section className="mm-page-intro" aria-labelledby="sources-heading">
             <div>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-stone-900 flex items-center gap-2.5">
-                <ImageIcon className="h-6 w-6 text-amber-600" />
-                <span>Saved Screenshots</span>
-              </h1>
-              <p className="text-sm text-stone-600 mt-1">
-                Your vault of original screenshots safely stored and linked to your books, videos, and courses.
+              <span className="mm-eyebrow"><ImageIcon size={14} aria-hidden="true" /> Source vault</span>
+              <h1 id="sources-heading" className="mm-page-title">Saved Sources</h1>
+              <p className="mt-3 max-w-lg text-sm leading-relaxed text-stone-600 sm:text-base">
+                Inspect original screenshots, documents and captured webpages without changing your library entries.
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
+                type="button"
                 onClick={() => loadSources()}
                 disabled={isLoading}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-xs font-bold text-stone-800 transition-colors shadow-sm"
+                className="mm-secondary"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
                 <span>Refresh Vault</span>
               </button>
+              <Link href="/capture" className="mm-primary"><Plus size={16} /> Add a source</Link>
             </div>
-          </div>
+          </section>
 
           {/* Filters & Search Toolbar */}
-          <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-            <p className="text-xs text-stone-500 font-medium w-full sm:w-auto">
+          <div className="mm-surface flex flex-col items-start justify-between gap-3 p-3 sm:flex-row sm:items-center sm:p-4">
+            <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-stone-600">
+              <SlidersHorizontal size={15} className="shrink-0" aria-hidden="true" />
+              <span className="wrap-anywhere">
               {searchQuery.trim()
                 ? `Filtering by file name: “${searchQuery.trim()}”`
-                : "Search by file name from the bar at the top."}
+                : `${totalCount} ${totalCount === 1 ? "source" : "sources"}`}
+              </span>
             </p>
 
             <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
@@ -348,7 +365,10 @@ export default function SourcesPage() {
                 <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Sort:</span>
                 <CustomSelect
                   value={sortOrder}
-                  onChange={(val) => setSortOrder(val as "newest" | "oldest")}
+                  onChange={(val) => {
+                    setSortOrder(val as "newest" | "oldest");
+                    setPage(0);
+                  }}
                   options={SOURCES_SORT_OPTIONS}
                   size="sm"
                 />
@@ -358,27 +378,36 @@ export default function SourcesPage() {
 
           {/* Sources Grid */}
           {isLoading ? (
-            <div className="py-20 text-center text-xs text-stone-500">Loading source screenshots...</div>
+            <div role="status" className="mm-empty text-sm text-stone-600">
+              <RefreshCw className="size-5 animate-spin text-amber-600" /> Loading saved sources...
+            </div>
+          ) : loadFailed ? (
+            <div role="alert" className="mm-empty">
+              <h2 className="text-xl font-semibold tracking-tight">Couldn’t load sources</h2>
+              <p className="text-sm text-stone-600">Your originals haven’t changed. Try refreshing the vault.</p>
+              <button type="button" className="mm-secondary" onClick={() => loadSources()}>Try again</button>
+            </div>
           ) : !assets || assets.length === 0 ? (
-            <div className="py-16 text-center border border-dashed border-stone-300 rounded-xl space-y-2 bg-white">
-              <ImageIcon className="h-8 w-8 text-stone-400 mx-auto" />
-              <p className="text-xs font-semibold text-stone-800">No screenshots found</p>
-              <p className="text-[11px] text-stone-500">
-                Upload screenshots to inspect them here and attach them to media items.
-              </p>
+            <div className="mm-empty">
+              <span className="grid size-14 place-items-center rounded-2xl bg-amber-100 text-amber-700"><ImageIcon size={24} /></span>
+              <h2 className="text-xl font-semibold tracking-tight text-stone-900">No sources found</h2>
+              {searchQuery || statusFilter !== "all" ? (
+                <button type="button" className="mm-secondary" onClick={() => { setSearchQuery(""); setStatusFilter("all"); setPage(0); }}>Reset filters</button>
+              ) : (
+                <p className="max-w-sm text-sm text-stone-600">Captured originals stay here whenever you need to inspect or download them.</p>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4">
               {assets.map((asset) => (
-                <div
+                <article
                   key={asset.id}
-                  onClick={() => handleOpenDetail(asset.id)}
-                  className="rounded-2xl border border-stone-200 bg-white hover:border-amber-400 p-4 flex flex-col justify-between space-y-3 cursor-pointer group transition-all shadow-sm hover:shadow-md"
+                  className="mm-interactive-surface group relative flex min-w-0 flex-col justify-between gap-3 p-3.5"
                 >
-                  <div className="space-y-2.5">
+                  <button type="button" aria-label={`Inspect ${asset.file_name}`} className="block min-w-0 space-y-3 rounded-xl text-left after:absolute after:inset-0 after:rounded-2xl after:content-['']" onClick={() => handleOpenDetail(asset.id)}>
                     {/* Thumbnail preview */}
                     <div className="relative aspect-video rounded-xl overflow-hidden bg-stone-100 border border-stone-200 flex items-center justify-center">
-                      {asset.signed_url ? (
+                      {asset.signed_url && canPreviewSource(asset.mime_type) ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={resolveMediaUrl(asset.signed_url)}
@@ -386,7 +415,7 @@ export default function SourcesPage() {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
-                        <ImageIcon className="h-6 w-6 text-stone-400" />
+                        <FileText className="h-6 w-6 text-stone-400" aria-hidden="true" />
                       )}
                     </div>
 
@@ -406,7 +435,7 @@ export default function SourcesPage() {
                         {(asset.file_size_bytes / (1024 * 1024)).toFixed(2)} MB • {new Date(asset.created_at).toLocaleDateString()}
                       </p>
                     </div>
-                  </div>
+                  </button>
 
                   <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-[11px]">
                     <span className="font-mono text-[10px] text-stone-400 truncate">
@@ -417,17 +446,17 @@ export default function SourcesPage() {
                         type="button"
                         onClick={(e) => promptDeleteAsset(asset.id, asset.file_name, e)}
                         disabled={isDeleting}
-                        className="p-1 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        title="Delete screenshot"
+                        className="relative z-10 rounded-lg p-1 text-stone-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                        title="Delete original"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                      <span className="text-amber-700 font-bold group-hover:underline text-xs">
-                        Inspect →
+                      <span aria-hidden="true" className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-amber-700">
+                        Inspect <ArrowRight size={14} aria-hidden="true" />
                       </span>
                     </div>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}
@@ -436,7 +465,7 @@ export default function SourcesPage() {
           {totalPages > 1 && (
             <div className="flex items-center justify-between pt-4 border-t border-stone-200 text-xs">
               <span className="text-stone-500 font-medium">
-                Showing {page * limit + 1} to {Math.min((page + 1) * limit, totalCount)} of {totalCount} screenshots
+                Showing {page * limit + 1} to {Math.min((page + 1) * limit, totalCount)} of {totalCount} sources
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -464,18 +493,20 @@ export default function SourcesPage() {
 
       {/* Source Screenshot Details & Inspection Drawer */}
       {selectedAsset && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-stone-900/40 backdrop-blur-sm">
-          <div className="w-full max-w-xl bg-white border-l border-stone-200 h-full p-6 flex flex-col justify-between overflow-y-auto shadow-2xl space-y-6">
+        <ModalShell onClose={() => setSelectedAsset(null)} labelledBy="source-detail-title" className="mm-panel mm-drawer flex flex-col justify-between gap-6 p-5 sm:p-7">
             <div>
               {/* Header */}
               <div className="flex items-start justify-between pb-3 border-b border-stone-200">
                 <div>
-                  <h3 className="text-lg font-bold text-stone-900 truncate max-w-sm">
+                  <span className="mm-eyebrow">Original source</span>
+                  <h3 id="source-detail-title" className="break-all text-xl font-semibold tracking-tight text-stone-900">
                     {selectedAsset.file_name}
                   </h3>
                   <p className="text-xs font-mono text-stone-500">ID: {selectedAsset.id}</p>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close source details" data-initial-focus
                   onClick={() => setSelectedAsset(null)}
                   className="p-1.5 text-stone-400 hover:text-stone-700 hover:bg-stone-100 rounded-xl transition-colors cursor-pointer"
                 >
@@ -484,12 +515,14 @@ export default function SourcesPage() {
               </div>
 
               {/* High-res Image Preview with signed URL */}
-              <div
+              {canPreviewSource(selectedAsset.mime_type) ? <button
+                type="button"
+                disabled={!selectedAsset.signed_url}
                 onClick={() =>
                   selectedAsset.signed_url &&
                   setViewerImage({ url: selectedAsset.signed_url, title: selectedAsset.file_name })
                 }
-                className="rounded-2xl overflow-hidden bg-stone-100 border border-stone-200 flex items-center justify-center min-h-[250px] max-h-[420px] relative cursor-pointer group/zoom"
+                className="group/zoom relative my-4 flex max-h-[420px] min-h-[200px] w-full items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-stone-100 disabled:cursor-default"
                 title="Click to inspect full resolution screenshot"
               >
                 {selectedAsset.signed_url ? (
@@ -510,7 +543,11 @@ export default function SourcesPage() {
                 ) : (
                   <ImageIcon className="h-8 w-8 text-stone-400" />
                 )}
-              </div>
+              </button> : (
+                <div className="my-4">
+                  <OriginalDownload id={selectedAsset.id} filename={selectedAsset.file_name} />
+                </div>
+              )}
 
               {/* Metadata specs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-stone-50 border border-stone-200 text-xs">
@@ -560,7 +597,14 @@ export default function SourcesPage() {
                       Error: {selectedAsset.latest_job.error_message}
                     </p>
                   )}
-                  {(selectedAsset.latest_job.status === "failed" || selectedAsset.latest_job.status === "awaiting_identification") && (
+                  {selectedAsset.latest_job.status === "failed" &&
+                    selectedAsset.latest_job.retry_count >= selectedAsset.latest_job.max_retries && (
+                    <p className="text-xs text-stone-600">
+                      Retry limit reached. Your original is still saved; you can correct its entry in My Library.
+                    </p>
+                  )}
+                  {["failed", "unidentified", "awaiting_identification"].includes(selectedAsset.latest_job.status) &&
+                    selectedAsset.latest_job.retry_count < selectedAsset.latest_job.max_retries && (
                     <div className="pt-2 flex justify-end">
                       <button
                         disabled={retryingJobId === selectedAsset.latest_job.id}
@@ -583,7 +627,7 @@ export default function SourcesPage() {
                 </h4>
                 {(selectedAsset.library_items || []).length === 0 ? (
                   <p className="text-xs text-stone-500 italic p-3 bg-stone-50 rounded-lg border border-stone-200">
-                    Not linked to any media library item yet. You can attach this screenshot from the Library page.
+                    Not linked to a library item. The original is still saved.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -620,7 +664,7 @@ export default function SourcesPage() {
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" />
-                <span>Delete Screenshot</span>
+                <span>Delete Original</span>
               </button>
               <button
                 type="button"
@@ -630,8 +674,7 @@ export default function SourcesPage() {
                 Close Vault Inspector
               </button>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Fullscreen Image Lightbox Modal */}
@@ -649,7 +692,7 @@ export default function SourcesPage() {
           if (!isDeleting) setDeleteTarget(null);
         }}
         onConfirm={handleConfirmDeleteAsset}
-        title="Permanently Delete Screenshot?"
+        title="Permanently delete original?"
         description={
           <div className="space-y-2">
             <p>
@@ -660,7 +703,7 @@ export default function SourcesPage() {
               ?
             </p>
             <p className="text-[11px] text-stone-500">
-              This will remove the screenshot from storage and all extracted AI candidate proposals. This action cannot be undone.
+              This removes the original file and any associated processing evidence. Linked library items stay in your library. This action cannot be undone.
             </p>
           </div>
         }

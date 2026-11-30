@@ -27,7 +27,14 @@ export async function POST(
     return NextResponse.json({ detail: "Job not found" }, { status: 404 });
   }
 
-  await db
+  if (job.retry_count >= job.max_retries) {
+    return NextResponse.json({ detail: "This job has exhausted its retry limit." }, { status: 400 });
+  }
+  if (!["failed", "unidentified", "awaiting_identification", "queued"].includes(job.status)) {
+    return NextResponse.json({ detail: "This job is not eligible for retry." }, { status: 400 });
+  }
+
+  const { data: queued, error: updateError } = await db
     .from("processing_jobs")
     .update({
       status: "queued",
@@ -36,7 +43,17 @@ export async function POST(
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
-    .eq("user_id", user.id);
+    .eq("user_id", user.id)
+    .eq("status", job.status)
+    .eq("retry_count", job.retry_count)
+    .select()
+    .maybeSingle();
+  if (updateError) {
+    return NextResponse.json({ detail: "Could not re-enqueue this job." }, { status: 500 });
+  }
+  if (!queued) {
+    return NextResponse.json({ detail: "This job changed. Refresh before retrying." }, { status: 409 });
+  }
 
   // Reset unedited failure/unidentified placeholders back to "unverified" so
   // the library card shows "Analyzing" again while the retry runs.
@@ -91,8 +108,5 @@ export async function POST(
     }
   });
 
-  return NextResponse.json({
-    ...job,
-    status: "queued",
-  });
+  return NextResponse.json(queued);
 }

@@ -20,6 +20,7 @@ function getAnonKey(): string | null {
 }
 
 let adminClient: SupabaseClient | null = null;
+let adminClientHasServiceRole = false;
 
 /**
  * Lazily creates the server-side Supabase client.
@@ -31,11 +32,15 @@ let adminClient: SupabaseClient | null = null;
  * Uses the service-role key when configured (bypasses RLS); otherwise falls
  * back to the anon key so token verification still works.
  */
-export function getSupabaseAdmin(): SupabaseClient {
-  if (adminClient) return adminClient;
+export function getSupabaseAdmin(requireServiceRole = false): SupabaseClient {
+  const serviceRoleKey = getServiceRoleKey();
+  if (requireServiceRole && !serviceRoleKey) {
+    throw new Error("Supabase service role is required for this operation.");
+  }
+  if (adminClient && adminClientHasServiceRole === Boolean(serviceRoleKey)) return adminClient;
 
   const url = getSupabaseUrl();
-  const key = getServiceRoleKey() || getAnonKey();
+  const key = serviceRoleKey || getAnonKey();
   if (!url || !key) {
     throw new Error(
       "Supabase server credentials are not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (and optionally SUPABASE_SERVICE_ROLE_KEY)."
@@ -48,6 +53,7 @@ export function getSupabaseAdmin(): SupabaseClient {
       autoRefreshToken: false,
     },
   });
+  adminClientHasServiceRole = Boolean(serviceRoleKey);
   return adminClient;
 }
 

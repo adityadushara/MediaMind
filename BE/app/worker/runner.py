@@ -13,6 +13,7 @@ from sqlalchemy import or_, and_, func
 
 from app.core.config import settings
 from app.db.session import SessionLocal, engine, Base
+from app.db.sqlite_schema import upgrade_sqlite_library
 from app.models.entities import (
     ProcessingJob,
     SourceAsset,
@@ -23,12 +24,13 @@ from app.models.entities import (
     ItemSource,
 )
 from app.adapters.storage import get_storage_adapter, BaseStorageAdapter
-from app.adapters.ai import get_ai_adapter, GeminiAdapter
+from app.adapters.ai import get_ai_adapter, GeminiAdapter, GeminiConfigurationError
 from app.services.cv_service import CVService
 from app.services.link_generator import generate_direct_link, resolve_subcategory
 from app.adapters.metadata.router import MetadataProviderRouter
 from app.services.entity_resolution import EntityResolutionEngine
 from app.schemas.metadata import MetadataSearchQuery
+from app.services.scheduler import SWEEP_INTERVAL_SECONDS, sweep
 
 logger = logging.getLogger("mediamind.worker")
 logging.basicConfig(
@@ -38,6 +40,11 @@ logging.basicConfig(
 
 # Global flag for graceful shutdown handling
 _shutdown_requested = False
+
+
+def verification_status_for_confidence(confidence: float) -> str:
+    """A confident model match is auto accepted; anything weaker still needs a human."""
+    return "auto_accepted" if confidence >= settings.AUTO_ACCEPT_CONFIDENCE else "needs_review"
 
 
 def _handle_shutdown_signal(signum, frame):
@@ -57,20 +64,22 @@ def claim_next_job(
     """
     now = datetime.now(timezone.utc)
     stale_cutoff = now - timedelta(seconds=lease_seconds)
+    eligible = or_(
+        and_(
+            ProcessingJob.status.in_(["queued", "awaiting_identification"]),
+            or_(ProcessingJob.next_attempt_at.is_(None), ProcessingJob.next_attempt_at <= now),
+        ),
+        and_(
+            ProcessingJob.status == "processing",
+            ProcessingJob.claimed_at < stale_cutoff,
+            ProcessingJob.retry_count < ProcessingJob.max_retries,
+        ),
+    )
 
     # 1. Candidate selection: oldest queued/awaiting job or expired processing lease
     candidate = (
         db.query(ProcessingJob)
-        .filter(
-            or_(
-                ProcessingJob.status.in_(["queued", "awaiting_identification"]),
-                and_(
-                    ProcessingJob.status == "processing",
-                    ProcessingJob.claimed_at < stale_cutoff,
-                    ProcessingJob.retry_count < ProcessingJob.max_retries,
-                ),
-            )
-        )
+        .filter(eligible)
         .order_by(ProcessingJob.created_at.asc())
         .first()
     )
@@ -83,22 +92,14 @@ def claim_next_job(
     # 2. Atomic state transition check
     updated_rows = (
         db.query(ProcessingJob)
-        .filter(
-            ProcessingJob.id == candidate.id,
-            or_(
-                ProcessingJob.status.in_(["queued", "awaiting_identification"]),
-                and_(
-                    ProcessingJob.status == "processing",
-                    ProcessingJob.claimed_at < stale_cutoff,
-                ),
-            ),
-        )
+        .filter(ProcessingJob.id == candidate.id, eligible)
         .update(
             {
                 "status": "processing",
                 "claimed_at": now,
                 "claimed_by": worker_id,
                 "lease_token": new_lease_token,
+                "next_attempt_at": None,
             },
             synchronize_session=False,
         )
@@ -115,6 +116,22 @@ def claim_next_job(
         return candidate
 
     return None
+
+
+def record_job_failure(job: ProcessingJob, message: Optional[str], *, retryable: bool) -> None:
+    job.retry_count += 1
+    job.error_message = message
+    job.claimed_at = None
+    job.claimed_by = None
+    job.lease_token = None
+    if retryable and job.retry_count < job.max_retries:
+        job.status = "queued"
+        job.next_attempt_at = datetime.now(timezone.utc) + timedelta(
+            seconds=min(5 * 2 ** min(job.retry_count - 1, 6), 300)
+        )
+    else:
+        job.status = "failed"
+        job.next_attempt_at = None
 
 
 def heartbeat_job(
@@ -253,7 +270,20 @@ async def _process_job_async(
         encoded_bytes, mime_type = cv.encode_image_for_gemini(processed_img)
 
         # 5. Extract multimodal candidates using versioned Gemini Adapter
-        extraction_res = ai.extract_candidates(encoded_bytes)
+        try:
+            extraction_res = ai.extract_candidates(encoded_bytes)
+        except GeminiConfigurationError as exc:
+            if lease_token:
+                job = db.query(ProcessingJob).filter(
+                    ProcessingJob.id == job_id,
+                    ProcessingJob.status == "processing",
+                    ProcessingJob.lease_token == lease_token,
+                ).with_for_update().populate_existing().first()
+                if job is None:
+                    return False
+            record_job_failure(job, str(exc), retryable=False)
+            db.commit()
+            return False
 
         # 6. Record ProcessingRun telemetry record
         run_id = str(uuid.uuid4())
@@ -287,10 +317,6 @@ async def _process_job_async(
             logger.warning(
                 f"Extraction failed for job {job.id}: [{extraction_res.error_category}] {extraction_res.error_message}"
             )
-            job.retry_count += 1
-            job.error_message = extraction_res.error_message
-            job.error_details = {"error_category": extraction_res.error_category}
-
             is_daily_quota = (
                 extraction_res.error_category == "rate_limit" and (
                     "daily limit" in (extraction_res.error_message or "").lower() or
@@ -299,13 +325,7 @@ async def _process_job_async(
                 )
             )
 
-            if is_daily_quota or job.retry_count >= job.max_retries:
-                job.status = "failed"
-                job.completed_at = datetime.now(timezone.utc)
-            else:
-                job.status = "queued"
-                job.claimed_at = None
-                job.claimed_by = None
+            record_job_failure(job, extraction_res.error_message, retryable=not is_daily_quota)
 
             db.commit()
             return False
@@ -448,7 +468,9 @@ async def _process_job_async(
                     initial_library_item.external_provider = top_provider_match.get("provider_name")
                     initial_library_item.external_id = top_provider_match.get("external_id")
                     initial_library_item.provider_metadata = top_provider_match.get("raw_payload", {})
-                initial_library_item.verification_status = "verified"
+                initial_library_item.verification_status = verification_status_for_confidence(
+                    cand_out.confidence
+                )
                 assigned_item_id = initial_library_item.id
             else:
                 new_lib_item = LibraryItem(
@@ -470,7 +492,7 @@ async def _process_job_async(
                     external_provider=top_provider_match.get("provider_name") if top_provider_match else None,
                     external_id=top_provider_match.get("external_id") if top_provider_match else None,
                     provider_metadata=top_provider_match.get("raw_payload", {}) if top_provider_match else {},
-                    verification_status="verified",
+                    verification_status=verification_status_for_confidence(cand_out.confidence),
                 )
                 db.add(new_lib_item)
                 db.flush()
@@ -574,17 +596,18 @@ async def _process_job_async(
     except Exception as exc:
         db.rollback()
         logger.exception(f"Unexpected exception processing job {job_id}: {exc}")
-        fresh_job = db.query(ProcessingJob).filter(ProcessingJob.id == job_id).first()
+        failed_job = db.query(ProcessingJob).filter(ProcessingJob.id == job_id)
+        if lease_token:
+            failed_job = failed_job.filter(
+                ProcessingJob.status == "processing", ProcessingJob.lease_token == lease_token
+            )
+        fresh_job = failed_job.with_for_update().first()
         if fresh_job:
-            fresh_job.retry_count += 1
-            fresh_job.error_message = f"Processing error: {str(exc)}"
-            if fresh_job.retry_count >= fresh_job.max_retries:
-                fresh_job.status = "failed"
-            else:
-                fresh_job.status = "queued"
-                fresh_job.claimed_at = None
-                fresh_job.claimed_by = None
-                fresh_job.lease_token = None
+            record_job_failure(
+                fresh_job,
+                f"Processing error: {exc}",
+                retryable=True,
+            )
             db.commit()
         return False
 
@@ -635,6 +658,7 @@ def run_worker(
 
     if settings.DATABASE_URL.startswith("sqlite"):
         Base.metadata.create_all(bind=engine)
+        upgrade_sqlite_library(engine)
 
     # Attach signal listeners for graceful termination
     signal.signal(signal.SIGINT, _handle_shutdown_signal)
@@ -646,6 +670,7 @@ def run_worker(
 
     iterations = 0
     last_stale_recovery = 0.0
+    last_scheduler_sweep = 0.0
 
     while not _shutdown_requested:
         iterations += 1
@@ -659,6 +684,16 @@ def run_worker(
                     last_stale_recovery = current_time
                 except Exception as e:
                     logger.error(f"Error during stale job recovery: {e}")
+
+            # Run due schedules from the persisted rules, never on an ad-hoc timer alone
+            if current_time - last_scheduler_sweep > SWEEP_INTERVAL_SECONDS:
+                try:
+                    executed = sweep(db)
+                    if executed:
+                        logger.info(f"Ran {executed} scheduled automation(s).")
+                except Exception as e:
+                    logger.error(f"Error during scheduled automation sweep: {e}")
+                last_scheduler_sweep = current_time
 
             # Try claiming next job
             claimed_job = None

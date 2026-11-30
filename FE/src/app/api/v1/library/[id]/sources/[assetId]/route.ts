@@ -80,7 +80,8 @@ export async function POST(
         { status: 404 }
       );
     }
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   return NextResponse.json({
@@ -121,7 +122,8 @@ export async function DELETE(
     .select("id");
 
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
   if (!deleted || deleted.length === 0) {
     return NextResponse.json({ detail: "Source association not found" }, { status: 404 });

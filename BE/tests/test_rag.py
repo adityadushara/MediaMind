@@ -60,6 +60,7 @@ async def test_rag_tenant_isolation(test_db):
     # Must NOT retrieve User B's items!
     assert len(resp_a.matched_items) == 0
     assert "couldn't find any records in your personal library" in resp_a.answer
+    assert "• Topic: Show me my psychology books." in resp_a.answer
 
     # User A asks about Atomic Habits
     req_a_habits = RAGQueryRequest(query="habit building book")
@@ -93,3 +94,8 @@ async def test_rag_speed_sla(test_db):
     assert resp.duration_ms < 5000
     assert len(resp.matched_items) == 1
     assert "Huberman" in resp.matched_items[0].title
+    assert resp.matched_items[0].direct_url == "https://youtube.com/watch?v=sample"
+    assert resp.answer == (
+        "Here are the most relevant matches from your library:\n\n"
+        "• Huberman Lab Podcast: Master Your Sleep by Andrew Huberman (podcast · Health & Science)"
+    )

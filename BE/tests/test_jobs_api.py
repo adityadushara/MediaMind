@@ -91,8 +91,8 @@ def test_stale_job_recovery(client, db_session):
 
 
 def test_cross_user_job_isolation(client):
-    user_a = "user-a-jobs-1111"
-    user_b = "user-b-jobs-2222"
+    user_a = "00000000-0000-0000-0000-000000000103"
+    user_b = "00000000-0000-0000-0000-000000000104"
 
     img = generate_test_image()
     res = client.post(

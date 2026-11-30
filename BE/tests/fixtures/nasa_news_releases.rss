@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Example feed channel (not the publisher attribution)</title>
+    <item>
+      <title>  NASA tests &amp; validates   a spacecraft  </title>
+      <link>https://WWW.NASA.GOV/news-release/example-flight?source=rss&amp;tracking=1#detail</link>
+      <pubDate>Wed, 18 Nov 2026 10:30:00 -0500</pubDate>
+      <description>Example article description.</description>
+      <content:encoded><![CDATA[<p>Example article body</p>]]></content:encoded>
+      <enclosure url="https://www.nasa.gov/wp-content/example.jpg" type="image/jpeg"/>
+    </item>
+    <item>
+      <title>Duplicate with another canonical form</title>
+      <link>https://www.nasa.gov/news-release/example-flight/</link>
+    </item>
+    <item>
+      <title><![CDATA[NASA&#8217;s example briefing]]></title>
+      <link>https://www.nasa.gov/news-release/example-briefing/?tracking=2</link>
+      <pubDate>Not a date</pubDate>
+    </item>
+    <item>
+      <title>Not a news release</title>
+      <link>https://www.nasa.gov/image-article/example-image/</link>
+    </item>
+    <item>
+      <title>Not from this publisher host</title>
+      <link>https://external.example/news-release/example-release/</link>
+    </item>
+    <item>
+      <title><![CDATA[<img src="example.png">Not a plain-text headline]]></title>
+      <link>https://www.nasa.gov/news-release/example-markup/</link>
+    </item>
+  </channel>
+</rss>

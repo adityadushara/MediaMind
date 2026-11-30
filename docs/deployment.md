@@ -68,13 +68,12 @@ In the Railway service **Variables** tab, add:
 | `ENVIRONMENT` | Runtime environment | `production` |
 | `DEBUG` | Debug logging | `false` |
 | `SUPABASE_URL` | Supabase Project URL | `https://xxxx.supabase.co` |
-| `SUPABASE_ANON_KEY` | Supabase Anon Key | `eyJh...` |
+| `SUPABASE_ANON_KEY` | Supabase public key for server-side user verification | Public/publishable project key (not the service role key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase Service Role Key | `eyJh...` |
-| `SUPABASE_JWT_SECRET` | Supabase JWT Secret | From Supabase Project Settings → API |
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:[PASSWORD]@db.[REF].supabase.co:5432/postgres` |
 | `GEMINI_API_KEY` | Google Gemini API Key | From Google AI Studio |
 | `GEMINI_RUNTIME_MODEL` | Runtime Model ID | `gemini-3.5-flash-lite` |
-| `BACKEND_CORS_ORIGINS` | Allowed frontend domains | `https://*.vercel.app,http://localhost:3000` |
+| `BACKEND_CORS_ORIGINS` | Explicit allowed frontend origins | `https://your-frontend.example` |
 
 > [!NOTE]
 > `BE/run.py` automatically binds to `0.0.0.0` and the port injected by Railway's `$PORT` variable. The healthcheck endpoint is at `/health`.

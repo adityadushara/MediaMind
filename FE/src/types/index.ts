@@ -53,7 +53,12 @@ export interface LibraryItem {
   external_id: string | null;
   provider_metadata: Record<string, unknown>;
   user_rating: number | null;
+  favorite: boolean;
+  archived: boolean;
+  tags: string[];
+  collections: string[];
   verification_status: "verified" | "manual_entry" | "auto_accepted" | "needs_review" | "unverified" | string;
+  processing_status?: JobStatus | null;
   created_at: string;
   updated_at: string;
 }
@@ -72,8 +77,18 @@ export interface LinkedSourceAsset {
   created_at: string;
 }
 
+export interface ItemProcessingRun {
+  id: string;
+  source_asset_id: string;
+  status: string;
+  ai_model_name: string;
+  prompt_version: string;
+  created_at: string;
+}
+
 export interface LibraryItemDetail extends LibraryItem {
   sources: LinkedSourceAsset[];
+  processing_history: ItemProcessingRun[];
 }
 
 export interface LibraryItemListResponse {
@@ -86,6 +101,22 @@ export interface LibraryStats {
   by_status: Record<ConsumptionStatus, number>;
   needs_review: number;
   unverified: number;
+}
+
+export type IntelligenceMode = "ask" | "summary" | "compare";
+
+export interface IntelligenceResponse {
+  mode: IntelligenceMode;
+  status: "answered" | "insufficient_evidence";
+  method: "library" | "gemini";
+  points: Array<{ text: string; item_ids: string[] }>;
+  citations: Array<{ item_id: string; title: string; creator: string | null; content_type: string }>;
+  limitations: string;
+  duration_ms: number;
+  prompt_version: string | null;
+  model_name: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
 }
 
 export interface JobCandidateSummary {

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>NSF News</title>
+    <link>https://www.nsf.gov/</link>
+    <description>News posted on the NSF website</description>
+    <item>
+      <title>NSF announces an example research program</title>
+      <link>https://www.nsf.gov/news/example-program/?ref=rss#details</link>
+      <description>Example article description.</description>
+      <pubDate>Thu, 08 Oct 2026 09:45:03 -0400</pubDate>
+      <dc:creator>NSF</dc:creator>
+      <guid>https://www.nsf.gov/news/example-program</guid>
+    </item>
+    <item>
+      <title>Duplicate article</title>
+      <link>https://www.nsf.gov/news/example-program</link>
+    </item>
+    <item>
+      <title>Podcast: Example conversation</title>
+      <link>https://www.nsf.gov/news/podcast-example-conversation</link>
+    </item>
+    <item>
+      <title>Unvetted site</title>
+      <link>https://new.nsf.gov/news/example-old-site</link>
+    </item>
+    <item>
+      <title>Blog post outside the news section</title>
+      <link>https://www.nsf.gov/science-matters/example-blog-post</link>
+    </item>
+  </channel>
+</rss>

@@ -4,6 +4,8 @@ import {
   LibraryStats,
   LibraryItem,
   LibraryItemDetail,
+  IntelligenceMode,
+  IntelligenceResponse,
   ProcessingJob,
   SourceAssetListResponse,
   SourceAssetDetail,
@@ -16,58 +18,36 @@ import {
   RAGQueryRequest,
   RAGQueryResponse,
 } from "@/types";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import type { NewsArticle, NewsArticlePage, NewsBriefing, NewsBriefingPage, NewsFilters, NewsSourceStatus } from "@/types/news";
+import type {
+  AutomationRule,
+  AutomationRuleCreate,
+  AutomationRulePage,
+  AutomationRuleUpdate,
+  AutomationRunPage,
+  NotificationPage,
+  SettingsPreferences,
+  SettingsResponse,
+} from "@/types/automations";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL !== undefined ? process.env.NEXT_PUBLIC_API_URL : "";
 
 let cachedAccessToken: string | null = null;
+let activeUserId: string | null = null;
+let cacheGeneration = 0;
 
-export function setCachedAccessToken(token: string | null): void {
+export function setCachedAccessToken(token: string | null, userId: string | null = null): void {
+  if (activeUserId !== userId) {
+    activeUserId = userId;
+    cacheGeneration++;
+    getCache.clear();
+    inflightGets.clear();
+  }
   cachedAccessToken = token;
 }
 
-export function getAccessToken(): string | null {
-  if (cachedAccessToken) return cachedAccessToken;
-  if (typeof window === "undefined") return null;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith("sb-") && key.endsWith("-auth-token")) {
-        const item = localStorage.getItem(key);
-        if (item) {
-          const parsed = JSON.parse(item);
-          return parsed?.access_token || parsed?.currentSession?.access_token || null;
-        }
-      }
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const headers: Record<string, string> = {};
-  if (isSupabaseConfigured && typeof window !== "undefined") {
-    try {
-      const { data } = await supabase.auth.getSession();
-      if (data?.session?.access_token) {
-        setCachedAccessToken(data.session.access_token);
-        headers["Authorization"] = `Bearer ${data.session.access_token}`;
-      } else {
-        const fallback = getAccessToken();
-        if (fallback) {
-          headers["Authorization"] = `Bearer ${fallback}`;
-        }
-      }
-    } catch {
-      const fallback = getAccessToken();
-      if (fallback) {
-        headers["Authorization"] = `Bearer ${fallback}`;
-      }
-    }
-  }
-  return headers;
+function getAuthHeaders(): Record<string, string> {
+  return cachedAccessToken ? { Authorization: `Bearer ${cachedAccessToken}` } : {};
 }
 
 export function resolveMediaUrl(url: string | null | undefined): string {
@@ -90,10 +70,18 @@ export function resolveMediaUrl(url: string | null | undefined): string {
     fullUrl = `${API_BASE}${fullUrl.startsWith("/") ? "" : "/"}${fullUrl}`;
   }
 
-  if (fullUrl.includes("/api/v1/assets/media/") && !fullUrl.includes("token=")) {
-    const token = getAccessToken();
-    if (token) {
-      fullUrl += `${fullUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+  if (cachedAccessToken && typeof window !== "undefined") {
+    try {
+      const media = new URL(fullUrl, window.location.origin);
+      const trusted = new URL(API_BASE || "/", window.location.origin);
+      const mediaPath = `${trusted.pathname.replace(/\/$/, "")}/api/v1/assets/media/`;
+      if (media.origin === trusted.origin && media.pathname.startsWith(mediaPath) &&
+          !media.username && !media.password && !media.searchParams.has("token")) {
+        media.searchParams.set("token", cachedAccessToken);
+        return media.href;
+      }
+    } catch {
+      return fullUrl;
     }
   }
 
@@ -111,6 +99,12 @@ async function parseErrorDetail(res: Response, fallbackPrefix: string): Promise<
     detail = errorBody;
   }
   return detail || `${fallbackPrefix} (${res.status} ${res.statusText})`;
+}
+
+export class ApiResponseError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
 }
 
 /**
@@ -171,7 +165,7 @@ export function onApiCacheUpdate(handler: (path: string) => void): () => void {
 
 async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
-  const authHeaders = await getAuthHeaders();
+  const authHeaders = getAuthHeaders();
   const res = await fetch(url, {
     ...options,
     headers: {
@@ -183,24 +177,62 @@ async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    throw new Error(await parseErrorDetail(res, "Request failed"));
+    await handleUnauthorized(res.status);
+    throw new ApiResponseError(res.status, await parseErrorDetail(res, "Request failed"));
   }
 
   return res.json() as Promise<T>;
+}
+
+/**
+ * A 401 means the session is gone; sign out once so guards take over instead of
+ * every page offering a Retry that will fail the same way.
+ */
+async function handleUnauthorized(status: number): Promise<void> {
+  if (status !== 401 || typeof window === "undefined") return;
+  cachedAccessToken = null;
+  invalidateApiCache();
+  try {
+    const { supabase } = await import("@/lib/supabase/client");
+    await supabase.auth.signOut();
+  } catch {
+    // The guard still re-renders from the cleared token; signing out remotely is best effort.
+  }
+  window.dispatchEvent(new CustomEvent("mediamind:session-expired"));
+}
+
+/** Request whose response body is ignored, such as a 204 from DELETE or a read marker. */
+async function fetchVoid(path: string, method: string): Promise<void> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...getAuthHeaders(),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    await handleUnauthorized(res.status);
+    throw new ApiResponseError(res.status, await parseErrorDetail(res, "Request failed"));
+  }
 }
 
 function revalidate<T>(path: string): Promise<T> {
   const pending = inflightGets.get(path);
   if (pending) return pending as Promise<T>;
 
+  const generation = cacheGeneration;
   const request = fetchJson<T>(path)
     .then((data) => {
+      if (generation !== cacheGeneration) {
+        throw new DOMException("The active account changed", "AbortError");
+      }
       getCache.set(path, { at: Date.now(), data });
       emitCacheUpdate(path);
       return data;
     })
     .finally(() => {
-      inflightGets.delete(path);
+      if (inflightGets.get(path) === request) inflightGets.delete(path);
     });
 
   inflightGets.set(path, request);
@@ -272,31 +304,44 @@ export async function getLibraryItems(params?: {
   subcategory?: string;
   consumption_status?: string;
   verification_status?: string;
+  favorite?: boolean;
+  archived?: boolean;
+  tag?: string;
+  collection?: string;
   search?: string;
   sort_by?: string;
   sort_order?: "asc" | "desc";
   order?: "asc" | "desc";
   limit?: number;
   offset?: number;
-}): Promise<LibraryItemListResponse> {
+}, options?: { fresh?: boolean }): Promise<LibraryItemListResponse> {
   const searchParams = new URLSearchParams();
   if (params?.content_type) searchParams.set("content_type", params.content_type);
   if (params?.subcategory) searchParams.set("subcategory", params.subcategory);
   if (params?.consumption_status) searchParams.set("consumption_status", params.consumption_status);
   if (params?.verification_status) searchParams.set("verification_status", params.verification_status);
+  if (typeof params?.favorite === "boolean") searchParams.set("favorite", String(params.favorite));
+  if (typeof params?.archived === "boolean") searchParams.set("archived", String(params.archived));
+  if (params?.tag) searchParams.set("tag", params.tag);
+  if (params?.collection) searchParams.set("collection", params.collection);
   if (params?.search) searchParams.set("search", params.search);
   if (params?.sort_by) searchParams.set("sort_by", params.sort_by);
   const order = params?.sort_order || params?.order;
-  if (order) searchParams.set("sort_order", order);
+  if (order) {
+    searchParams.set("sort_order", order);
+    searchParams.set("order", order);
+  }
   if (params?.limit) searchParams.set("limit", params.limit.toString());
   if (params?.offset) searchParams.set("offset", params.offset.toString());
 
   const qs = searchParams.toString();
-  return fetchJsonCached<LibraryItemListResponse>(`/api/v1/library${qs ? `?${qs}` : ""}`);
+  const path = `/api/v1/library${qs ? `?${qs}` : ""}`;
+  return options?.fresh ? revalidate<LibraryItemListResponse>(path) : fetchJsonCached<LibraryItemListResponse>(path);
 }
 
-export async function getLibraryStats(): Promise<LibraryStats> {
-  return fetchJsonCached<LibraryStats>("/api/v1/library/stats");
+export async function getLibraryStats(options?: { fresh?: boolean }): Promise<LibraryStats> {
+  const read = options?.fresh ? revalidate : fetchJsonCached;
+  return read<LibraryStats>("/api/v1/library/stats");
 }
 
 export async function verifyLibraryItem(itemId: string): Promise<LibraryItem> {
@@ -338,7 +383,7 @@ export async function createLibraryItem(payload: Partial<LibraryItem>): Promise<
 }
 
 export async function getLibraryItemDetail(id: string): Promise<LibraryItemDetail> {
-  return fetchJson<LibraryItemDetail>(`/api/v1/library/${id}`);
+  return fetchJson<LibraryItemDetail>(`/api/v1/library/${encodeURIComponent(id)}`);
 }
 
 export async function updateLibraryItem(
@@ -354,7 +399,7 @@ export async function updateLibraryItem(
 }
 
 export async function deleteLibraryItem(id: string): Promise<void> {
-  const authHeaders = await getAuthHeaders();
+  const authHeaders = getAuthHeaders();
   const res = await fetch(`${API_BASE}/api/v1/library/${id}`, {
     method: "DELETE",
     headers: authHeaders,
@@ -373,9 +418,10 @@ export async function retryProcessingJob(jobId: string): Promise<ProcessingJob> 
   return job;
 }
 
-export async function getProcessingJobs(status?: string): Promise<ProcessingJob[]> {
+export async function getProcessingJobs(status?: string, options?: { fresh?: boolean }): Promise<ProcessingJob[]> {
   const qs = status ? `?status=${status}` : "";
-  return fetchJsonCached<ProcessingJob[]>(`/api/v1/jobs${qs}`);
+  const read = options?.fresh ? revalidate : fetchJsonCached;
+  return read<ProcessingJob[]>(`/api/v1/jobs${qs}`);
 }
 
 export async function getSourceAssets(params?: {
@@ -397,6 +443,94 @@ export async function getSourceAssets(params?: {
 
 export async function getSourceAssetDetail(assetId: string): Promise<SourceAssetDetail> {
   return fetchJson<SourceAssetDetail>(`/api/v1/assets/${assetId}`);
+}
+
+export const supportsDocumentCapture = Boolean(API_BASE);
+export const supportsIntelligence = Boolean(API_BASE);
+export const supportsNews = Boolean(API_BASE);
+export const supportsAutomations = Boolean(API_BASE);
+
+const NEWS_PATH = "/api/v1/news";
+
+export function getNewsArticles(filters: NewsFilters, savedOnly: boolean, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ page: String(page), saved_only: String(savedOnly) });
+  if (filters.q) params.set("q", filters.q);
+  if (filters.topic) params.set("topic", filters.topic);
+  if (filters.region) params.set("region", filters.region);
+  return fetchJson<NewsArticlePage>(`${NEWS_PATH}/articles?${params}`, { signal });
+}
+
+export function refreshNewsSources() {
+  return fetchJson<{ sources: NewsSourceStatus[] }>(`${NEWS_PATH}/refresh`, { method: "POST" });
+}
+
+export function setNewsArticleSaved(id: string, saved: boolean) {
+  return fetchJson<NewsArticle>(`${NEWS_PATH}/articles/${encodeURIComponent(id)}/saved`, {
+    method: "PUT",
+    body: JSON.stringify({ saved }),
+  });
+}
+
+export function getNewsBriefings(page: number, signal: AbortSignal) {
+  return fetchJson<NewsBriefingPage>(`${NEWS_PATH}/briefings?page=${page}`, { signal });
+}
+
+export function createNewsBriefing(filters: NewsFilters) {
+  const { q, topic, region } = filters;
+  return fetchJson<NewsBriefing>(`${NEWS_PATH}/briefings`, {
+    method: "POST",
+    body: JSON.stringify({ q: q || undefined, topic: topic || undefined, region: region || undefined }),
+  });
+}
+
+export function getNewsBriefing(id: string, signal: AbortSignal) {
+  return fetchJson<NewsBriefing>(`${NEWS_PATH}/briefings/${encodeURIComponent(id)}`, { signal });
+}
+
+export function analyzeLibrary(payload: {
+  mode: IntelligenceMode;
+  question?: string;
+  item_ids?: string[];
+  use_gemini: boolean;
+}): Promise<IntelligenceResponse> {
+  return fetchJson<IntelligenceResponse>("/api/v1/intelligence/analyze", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+type CaptureResult = { item_id: string; source_asset_id: string; is_duplicate: boolean };
+
+export async function importWebPage(url: string): Promise<CaptureResult> {
+  const result = await fetchJson<CaptureResult>("/api/v1/capture/url", {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+  invalidateApiCache();
+  return result;
+}
+
+export async function importDocument(file: File): Promise<CaptureResult> {
+  const body = new FormData();
+  body.set("file", file);
+  const res = await fetch(`${API_BASE}/api/v1/capture/files`, { method: "POST", headers: getAuthHeaders(), body });
+  if (!res.ok) throw new ApiResponseError(res.status, await parseErrorDetail(res, "Document import failed"));
+  const result = await res.json() as CaptureResult;
+  invalidateApiCache();
+  return result;
+}
+
+export async function downloadOriginal(assetId: string, filename: string): Promise<void> {
+  const id = encodeURIComponent(assetId);
+  const path = API_BASE ? `${API_BASE}/api/v1/assets/${id}/file` : `/api/v1/assets/media/${id}`;
+  const res = await fetch(path, { headers: getAuthHeaders(), cache: "no-store" });
+  if (!res.ok) throw new ApiResponseError(res.status, "Couldn’t download this original.");
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function deleteSourceAsset(assetId: string): Promise<{ success: boolean; message: string }> {
@@ -425,7 +559,7 @@ export async function unlinkSourceFromLibraryItem(
   itemId: string,
   assetId: string
 ): Promise<void> {
-  const authHeaders = await getAuthHeaders();
+  const authHeaders = getAuthHeaders();
   const res = await fetch(`${API_BASE}/api/v1/library/${itemId}/sources/${assetId}`, {
     method: "DELETE",
     headers: authHeaders,
@@ -435,49 +569,84 @@ export async function unlinkSourceFromLibraryItem(
   }
 }
 
-export async function uploadScreenshotFiles(
-  files: File[],
-  options?: {
-    idempotencyKey?: string;
-    forceReupload?: boolean;
-  }
-): Promise<{
+export interface UploadFileError {
+  file_name: string;
+  error: string;
+}
+
+interface BatchUploadResponse {
   assets: Array<{
     asset_id: string;
     file_name: string;
     job_id: string;
     status: string;
     is_duplicate?: boolean;
-    library_item_id?: string;
+    library_item_id?: string | null;
   }>;
   total_count: number;
-}> {
-  const formData = new FormData();
-  files.forEach((file) => {
-    formData.append("files", file);
-  });
+  errors?: UploadFileError[];
+}
 
-  const authHeaders = await getAuthHeaders();
-  const headers: Record<string, string> = {
-    ...authHeaders,
-  };
-  if (options?.idempotencyKey) {
-    headers["Idempotency-Key"] = options.idempotencyKey;
+export class UploadRequestError extends Error {
+  constructor(message: string, readonly fileErrors: UploadFileError[]) {
+    super(message);
   }
+}
 
+export async function uploadScreenshotFiles(
+  files: File[],
+  options?: {
+    idempotencyKey?: string;
+    forceReupload?: boolean;
+  }
+): Promise<BatchUploadResponse> {
+  // One request per file keeps every upload under the platform body limit, so a
+  // large screenshot cannot fail the whole batch before the handler even runs.
   const query = options?.forceReupload ? "?force_reupload=true" : "";
-  const res = await fetch(`${API_BASE}/api/v1/assets/upload${query}`, {
-    method: "POST",
-    headers,
-    body: formData,
-  });
+  const assets: BatchUploadResponse["assets"] = [];
+  const errors: UploadFileError[] = [];
 
-  if (!res.ok) {
-    throw new Error(await parseErrorDetail(res, "Upload failed"));
+  for (const [index, file] of files.entries()) {
+    const formData = new FormData();
+    formData.append("files", file);
+    const headers: Record<string, string> = { ...getAuthHeaders() };
+    if (options?.idempotencyKey) {
+      headers["Idempotency-Key"] = files.length > 1 ? `${options.idempotencyKey}:${index}` : options.idempotencyKey;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/assets/upload${query}`, {
+        method: "POST",
+        headers,
+        body: formData,
+      });
+      if (!res.ok) {
+        const body: Partial<BatchUploadResponse> | null = await res.clone().json().catch(() => null);
+        const reported = Array.isArray(body?.errors) ? body.errors : [];
+        errors.push(
+          ...(reported.length > 0
+            ? reported.map((entry) => ({ file_name: entry.file_name || file.name, error: entry.error }))
+            : [{ file_name: file.name, error: await parseErrorDetail(res, "Upload failed") }])
+        );
+        if (res.status === 401 || res.status === 429 || res.status >= 500) {
+          throw new UploadRequestError(await parseErrorDetail(res, "Upload failed"), errors);
+        }
+        continue;
+      }
+      const body = (await res.json()) as BatchUploadResponse;
+      assets.push(...body.assets);
+      if (Array.isArray(body.errors)) errors.push(...body.errors);
+    } catch (error) {
+      if (error instanceof UploadRequestError) throw error;
+      errors.push({
+        file_name: file.name,
+        error: error instanceof Error ? error.message : "Upload failed",
+      });
+    }
   }
 
   invalidateApiCache();
-  return res.json();
+  return { assets, total_count: assets.length, errors };
 }
 
 export async function getReviewCounts(): Promise<ReviewCounts> {
@@ -546,5 +715,75 @@ export async function askLibrary(request: RAGQueryRequest): Promise<RAGQueryResp
   return fetchJson<RAGQueryResponse>("/api/v1/rag/ask", {
     method: "POST",
     body: JSON.stringify(request),
+  });
+}
+
+const AUTOMATIONS_PATH = "/api/v1/automations";
+const NOTIFICATIONS_PATH = "/api/v1/notifications";
+const SETTINGS_PATH = "/api/v1/settings";
+
+export function getAutomationRules(page: number, signal?: AbortSignal) {
+  return fetchJson<AutomationRulePage>(`${AUTOMATIONS_PATH}/rules?page=${page}`, signal ? { signal } : undefined);
+}
+
+export function createAutomationRule(payload: AutomationRuleCreate) {
+  return fetchJson<AutomationRule>(`${AUTOMATIONS_PATH}/rules`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAutomationRule(id: string, payload: AutomationRuleUpdate) {
+  return fetchJson<AutomationRule>(`${AUTOMATIONS_PATH}/rules/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAutomationRule(id: string) {
+  return fetchVoid(`${AUTOMATIONS_PATH}/rules/${encodeURIComponent(id)}`, "DELETE");
+}
+
+export function getAutomationRuns(id: string, page: number, signal?: AbortSignal) {
+  return fetchJson<AutomationRunPage>(
+    `${AUTOMATIONS_PATH}/rules/${encodeURIComponent(id)}/runs?page=${page}`,
+    signal ? { signal } : undefined
+  );
+}
+
+export function getNotifications(page: number, signal?: AbortSignal) {
+  return fetchJson<NotificationPage>(`${NOTIFICATIONS_PATH}?page=${page}`, signal ? { signal } : undefined);
+}
+
+export function markNotificationRead(id: string) {
+  return fetchVoid(`${NOTIFICATIONS_PATH}/${encodeURIComponent(id)}/read`, "POST");
+}
+
+export function markAllNotificationsRead() {
+  return fetchVoid(`${NOTIFICATIONS_PATH}/read-all`, "POST");
+}
+
+export function clearNotifications() {
+  return fetchJson<{ deleted: number }>(NOTIFICATIONS_PATH, { method: "DELETE" });
+}
+
+export function getSettings(signal?: AbortSignal) {
+  return fetchJson<SettingsResponse>(SETTINGS_PATH, signal ? { signal } : undefined);
+}
+
+export function updateSettings(preferences: SettingsPreferences) {
+  return fetchJson<SettingsResponse>(SETTINGS_PATH, {
+    method: "PUT",
+    body: JSON.stringify({ preferences }),
+  });
+}
+
+export function deleteAllNewsBriefings() {
+  return fetchJson<{ deleted: number }>(`${NEWS_PATH}/briefings`, { method: "DELETE" });
+}
+
+export function clearCachedNewsArticles(includeSaved: boolean) {
+  return fetchJson<{ deleted: number }>(`${NEWS_PATH}/articles?include_saved=${includeSaved}`, {
+    method: "DELETE",
   });
 }

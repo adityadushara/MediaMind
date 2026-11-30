@@ -88,6 +88,8 @@ def retry_job(
     job.error_message = None
     job.claimed_at = None
     job.claimed_by = None
+    job.lease_token = None
+    job.next_attempt_at = None
     job.retry_count += 1
     db.commit()
     db.refresh(job)
@@ -113,7 +115,10 @@ def claim_job(
         .filter(
             ProcessingJob.user_id == current_user.id,
             or_(
-                ProcessingJob.status == "queued",
+                and_(
+                    ProcessingJob.status == "queued",
+                    or_(ProcessingJob.next_attempt_at.is_(None), ProcessingJob.next_attempt_at <= now),
+                ),
                 and_(
                     ProcessingJob.status == "processing",
                     ProcessingJob.claimed_at < stale_cutoff
@@ -133,7 +138,10 @@ def claim_job(
         .filter(
             ProcessingJob.id == candidate.id,
             or_(
-                ProcessingJob.status == "queued",
+                and_(
+                    ProcessingJob.status == "queued",
+                    or_(ProcessingJob.next_attempt_at.is_(None), ProcessingJob.next_attempt_at <= now),
+                ),
                 and_(
                     ProcessingJob.status == "processing",
                     ProcessingJob.claimed_at < stale_cutoff
@@ -145,6 +153,7 @@ def claim_job(
                 "status": "processing",
                 "claimed_at": now,
                 "claimed_by": worker_id,
+                "next_attempt_at": None,
             },
             synchronize_session=False
         )

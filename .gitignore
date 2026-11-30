@@ -63,3 +63,6 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local browser test profiles
+phase*-browser-storage/

@@ -172,11 +172,22 @@ export async function processJob(jobId: string, userToken?: string): Promise<voi
     return;
   }
 
-  // Update status to processing
-  await db
+  // Claim atomically: only a queued job may move to processing, so a retry and a
+  // scheduled background run can never process the same screenshot twice.
+  const { data: claimed, error: claimError } = await db
     .from("processing_jobs")
     .update({ status: "processing", updated_at: new Date().toISOString() })
-    .eq("id", jobId);
+    .eq("id", jobId)
+    .eq("status", "queued")
+    .select("id");
+  if (claimError) {
+    console.error(`[Worker] Could not claim job ${jobId}:`, claimError);
+    return;
+  }
+  if (!claimed || claimed.length === 0) {
+    console.info(`[Worker] Job ${jobId} was already claimed; skipping.`);
+    return;
+  }
 
   const asset = getAsset(job);
   if (!asset) {
@@ -325,7 +336,8 @@ export async function processJob(jobId: string, userToken?: string): Promise<voi
             candidate.bounding_box
           );
 
-          const cropKey = `derivatives/${crypto.randomUUID()}.jpg`;
+          const derivativeRowId = crypto.randomUUID();
+          const cropKey = `${job.user_id}/derivatives/${derivativeRowId}.jpg`;
           const upload = storageAvailable
             ? await uploadImage(db, cropKey, cropBuffer, "image/jpeg")
             : {
@@ -333,7 +345,6 @@ export async function processJob(jobId: string, userToken?: string): Promise<voi
                 storedInBucket: false,
               };
 
-          const derivativeRowId = crypto.randomUUID();
           const { error: derivError } = await db.from("image_derivatives").insert({
             id: derivativeRowId,
             user_id: job.user_id,

@@ -4,6 +4,15 @@ import { createAuthenticatedClient } from "@/lib/server/supabaseAdmin";
 import { buildMediaProxyUrl, redactInlineDataUrls } from "@/lib/server/storage";
 import { normalizeContentType, providerUrlFromMetadata, resolveDirectUrl, sanitizeExternalUrl } from "@/lib/server/linkResolver";
 import { isContentTypeConstraintError, withColumnFallback } from "@/lib/server/schemaFallback";
+import type { ItemProcessingRun, LinkedSourceAsset } from "@/types";
+import { skipsGeneratedLink } from "@/lib/textCapture";
+import { canPreviewSource } from "@/lib/sourceMedia";
+import { LibraryOrganizationError, parseLibraryOrganizationPatch } from "@/lib/server/libraryOrganization";
+
+type SourceRelation = {
+  source_assets: (Omit<LinkedSourceAsset, "signed_url" | "crop_coordinates"> & { user_id: string }) | null;
+  crop_coordinates: LinkedSourceAsset["crop_coordinates"];
+};
 
 export async function GET(
   req: NextRequest,
@@ -18,50 +27,50 @@ export async function GET(
   const { id } = await params;
   const { data: item, error } = await db
     .from("library_items")
-    .select("*, item_sources(*, source_assets(*))")
+    .select("*, item_sources(crop_coordinates, source_assets(id,user_id,file_name,file_path,file_size_bytes,mime_type,sha256_hash,image_width,image_height,created_at))")
     .eq("id", id)
     .eq("user_id", user.id)
-    .single();
+    .maybeSingle();
 
-  if (error || !item) {
+  if (error) {
+    return NextResponse.json({ detail: "Could not load the library item" }, { status: 500 });
+  }
+  if (!item) {
     return NextResponse.json({ detail: "Library item not found" }, { status: 404 });
   }
 
-  const sources = await Promise.all(
-    (item.item_sources || []).map(
-      async (sourceRel: { source_assets?: Record<string, unknown> | null; crop_coordinates?: unknown }) => {
-        const asset = sourceRel.source_assets as
-          | {
-              id: string;
-              file_name?: string;
-              file_path?: string;
-              file_size_bytes?: number;
-              mime_type?: string;
-              sha256_hash?: string;
-              image_width?: number;
-              image_height?: number;
-              created_at?: string;
-            }
-          | null
-          | undefined;
-        if (!asset) return null;
-
-        return {
-          id: asset.id,
-          file_name: asset.file_name,
-          file_path: asset.file_path,
-          file_size_bytes: asset.file_size_bytes,
-          mime_type: asset.mime_type,
-          sha256_hash: asset.sha256_hash,
-          image_width: asset.image_width,
-          image_height: asset.image_height,
-          signed_url: buildMediaProxyUrl(asset.id, "original"),
-          crop_coordinates: sourceRel.crop_coordinates,
-          created_at: asset.created_at,
-        };
-      }
-    )
-  );
+  const { item_sources: relations, ...record } = item;
+  const ownedSources: LinkedSourceAsset[] = ((relations || []) as SourceRelation[]).flatMap((relation) => {
+    const asset = relation.source_assets;
+    if (asset?.user_id !== user.id) return [];
+    return [{
+      id: asset.id,
+      file_name: asset.file_name,
+      file_path: asset.file_path,
+      file_size_bytes: asset.file_size_bytes,
+      mime_type: asset.mime_type,
+      sha256_hash: asset.sha256_hash,
+      image_width: asset.image_width,
+      image_height: asset.image_height,
+      signed_url: canPreviewSource(asset.mime_type) ? buildMediaProxyUrl(asset.id, "original") : null,
+      crop_coordinates: relation.crop_coordinates,
+      created_at: asset.created_at,
+    }];
+  });
+  let processingHistory: ItemProcessingRun[] = [];
+  if (ownedSources.length > 0) {
+    const history = await db.from("processing_runs")
+      .select("id, source_asset_id, status, ai_model_name, prompt_version, created_at")
+      .eq("user_id", user.id)
+      .in("source_asset_id", ownedSources.map((source) => source.id))
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(30);
+    if (history.error) {
+      return NextResponse.json({ detail: "Could not load the item’s processing history" }, { status: 500 });
+    }
+    processingHistory = history.data ?? [];
+  }
 
   const contentType = normalizeContentType(item.content_type);
   const providerMetadata = (item.provider_metadata || {}) as Record<string, unknown>;
@@ -70,7 +79,7 @@ export async function GET(
     | undefined;
   const directUrl =
     item.direct_url ||
-    resolveDirectUrl({
+    (skipsGeneratedLink(contentType, item.subcategory ?? mediamind?.subcategory) ? null : resolveDirectUrl({
       title: item.title,
       creator: item.creator,
       contentType,
@@ -78,15 +87,16 @@ export async function GET(
       providerUrl: mediamind?.direct_url || providerUrlFromMetadata(providerMetadata),
       providerName: item.external_provider,
       externalId: item.external_id,
-    });
+    }));
 
   return NextResponse.json(
     redactInlineDataUrls({
-      ...item,
+      ...record,
       content_type: contentType,
       subcategory: item.subcategory ?? mediamind?.subcategory ?? null,
       direct_url: directUrl,
-      sources: (sources || []).filter(Boolean),
+      sources: ownedSources,
+      processing_history: processingHistory,
     })
   );
 }
@@ -105,7 +115,7 @@ export async function PATCH(
   try {
     const body = await req.json();
 
-    // Only metadata fields are user-editable. Ownership, ids, timestamps and
+    // Only allowlisted fields are user-editable. Ownership, ids, timestamps and
     // provider identifiers must never be reassigned through this endpoint.
     const allowedFields = [
       "title",
@@ -133,7 +143,8 @@ export async function PATCH(
     for (const field of allowedFields) {
       if (field in body) updates[field] = body[field];
     }
-    if (Object.keys(updates).length === 0) {
+    const organization = parseLibraryOrganizationPatch(body);
+    if (Object.keys(updates).length === 0 && Object.keys(organization).length === 0) {
       return NextResponse.json(
         { detail: "No editable fields were provided" },
         { status: 400 }
@@ -166,11 +177,11 @@ export async function PATCH(
         (candidatePayload) =>
           db
             .from("library_items")
-            .update(candidatePayload)
+            .update({ ...candidatePayload, ...organization })
             .eq("id", id)
             .eq("user_id", user.id)
-            .select("*, item_sources(*, source_assets(id))")
-            .single(),
+            .select("*, item_sources(*, source_assets(id,mime_type))")
+            .maybeSingle(),
         `library_items update (item ${id})`
       );
 
@@ -185,8 +196,9 @@ export async function PATCH(
     }
 
     if (result.error) {
-      return NextResponse.json({ detail: result.error.message }, { status: 500 });
+      return NextResponse.json({ detail: "Could not update the library item" }, { status: 500 });
     }
+    if (!result.data) return NextResponse.json({ detail: "Library item not found" }, { status: 404 });
 
     const updated = result.data as Record<string, unknown> & {
       title?: string;
@@ -198,11 +210,11 @@ export async function PATCH(
       external_provider?: string | null;
       external_id?: string | null;
       provider_metadata?: Record<string, unknown> | null;
-      item_sources?: Array<{ source_assets?: { id?: string } | null }>;
+      item_sources?: Array<{ source_assets?: { id?: string; mime_type?: string } | null }>;
     };
-    const firstSourceId = updated.item_sources?.[0]?.source_assets?.id;
-    const screenshotUrl = firstSourceId
-      ? buildMediaProxyUrl(firstSourceId, "original")
+    const firstSource = updated.item_sources?.[0]?.source_assets;
+    const screenshotUrl = firstSource?.id && canPreviewSource(firstSource.mime_type)
+      ? buildMediaProxyUrl(firstSource.id, "original")
       : null;
     const contentType = normalizeContentType(updated.content_type);
     const providerMetadata = (updated.provider_metadata || {}) as Record<string, unknown>;
@@ -211,7 +223,7 @@ export async function PATCH(
       | undefined;
     const directUrl =
       updated.direct_url ||
-      resolveDirectUrl({
+      (skipsGeneratedLink(contentType, updated.subcategory ?? mediamind?.subcategory) ? null : resolveDirectUrl({
         title: updated.title || "media",
         creator: updated.creator,
         contentType,
@@ -219,7 +231,7 @@ export async function PATCH(
         providerUrl: mediamind?.direct_url || providerUrlFromMetadata(providerMetadata),
         providerName: updated.external_provider,
         externalId: updated.external_id,
-      });
+      }));
 
     return NextResponse.json({
       ...updated,
@@ -229,9 +241,13 @@ export async function PATCH(
       screenshot_url: screenshotUrl,
     });
   } catch (err: unknown) {
+    if (err instanceof LibraryOrganizationError) {
+      return NextResponse.json({ detail: err.message }, { status: 422 });
+    }
+    console.error("[Library] Update failed", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
-      { detail: err instanceof Error ? err.message : "Update failed" },
-      { status: 400 }
+      { detail: "Could not update this item. Please try again." },
+      { status: 500 }
     );
   }
 }
@@ -254,7 +270,8 @@ export async function DELETE(
     .eq("user_id", user.id);
 
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    console.error("[API] Unexpected provider error", error?.code ?? "unknown");
+    return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
   return NextResponse.json({ success: true, message: "Item deleted" });

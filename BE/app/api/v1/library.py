@@ -1,23 +1,27 @@
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import Literal, Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, desc, asc
+from sqlalchemy import or_, func, select, type_coerce
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.security import get_current_user, AuthenticatedUser
 from app.db.session import get_db
-from app.models.entities import LibraryItem, ItemSource, SourceAsset, IdentificationCandidate, ProcessingJob
+from app.models.entities import LibraryItem, ItemSource, SourceAsset, IdentificationCandidate, ProcessingJob, ProcessingRun
 from app.schemas.common import (
     LibraryItemCreate,
     LibraryItemUpdate,
     LibraryItemResponse,
     LibraryItemDetailResponse,
     LinkedSourceAsset,
+    ItemProcessingRun,
     LibraryItemListResponse,
+    LibraryStatsResponse,
+    LibraryLabel,
     ContentType,
     ConsumptionStatus,
 )
-from app.adapters.storage import get_storage_adapter
+from app.adapters.storage import PREVIEW_IMAGE_TYPES, get_storage_adapter, sign_owned_media
 from app.services.link_generator import generate_direct_link, resolve_subcategory
 
 router = APIRouter(prefix="/library", tags=["Library Items"])
@@ -27,7 +31,7 @@ def populate_item_media_urls(item: LibraryItem) -> Optional[str]:
     screenshot_url = None
     if item.sources:
         src = item.sources[0]
-        if src.source_asset:
+        if src.source_asset and src.source_asset.user_id == item.user_id and src.source_asset.mime_type in PREVIEW_IMAGE_TYPES:
             screenshot_url = f"/api/v1/assets/media/{src.source_asset.file_path.lstrip('/')}"
             if not item.cover_image_url:
                 if src.source_asset.derivatives:
@@ -44,6 +48,10 @@ def list_library_items(
     subcategory: Optional[str] = None,
     consumption_status: Optional[ConsumptionStatus] = None,
     verification_status: Optional[str] = Query(None, description="Filter by verification status, e.g. 'needs_review', 'verified'"),
+    archived: Literal["true", "false"] = "false",
+    favorite: Optional[Literal["true", "false"]] = None,
+    tag: Optional[LibraryLabel] = None,
+    collection: Optional[LibraryLabel] = None,
     search: Optional[str] = None,
     sort_by: str = Query("created_at", pattern="^(created_at|updated_at|title|user_rating)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
@@ -52,7 +60,23 @@ def list_library_items(
     current_user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    query = db.query(LibraryItem).filter(LibraryItem.user_id == current_user.id)
+    query = db.query(LibraryItem).filter(
+        LibraryItem.user_id == current_user.id,
+        LibraryItem.archived == (archived == "true"),
+    )
+
+    if favorite is not None:
+        query = query.filter(LibraryItem.favorite == (favorite == "true"))
+    if tag is not None or collection is not None:
+        dialect = db.get_bind().dialect.name
+        for column, label in ((LibraryItem.tags, tag), (LibraryItem.collections, collection)):
+            if label is None:
+                continue
+            if dialect == "postgresql":
+                query = query.filter(type_coerce(column, JSONB).contains([label]))
+            else:
+                entries = func.json_each(column).table_valued("value")
+                query = query.filter(select(1).select_from(entries).where(entries.c.value == label).exists())
 
     if content_type:
         query = query.filter(LibraryItem.content_type == content_type)
@@ -62,25 +86,75 @@ def list_library_items(
         query = query.filter(LibraryItem.consumption_status == consumption_status)
     if verification_status:
         query = query.filter(LibraryItem.verification_status == verification_status)
-    if search:
-        pattern = f"%{search}%"
+    term = (search or "").strip()
+    if term:
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
         query = query.filter(
             or_(
-                LibraryItem.title.ilike(pattern),
-                LibraryItem.creator.ilike(pattern)
+                LibraryItem.title.ilike(pattern, escape="\\"),
+                LibraryItem.creator.ilike(pattern, escape="\\"),
+                LibraryItem.subcategory.ilike(pattern, escape="\\"),
+                LibraryItem.genre.ilike(pattern, escape="\\"),
+                LibraryItem.overview.ilike(pattern, escape="\\"),
             )
         )
 
     total = query.count()
 
     sort_col = getattr(LibraryItem, sort_by)
-    query = query.order_by(desc(sort_col) if order == "desc" else asc(sort_col))
+    primary_order = sort_col.desc() if order == "desc" else sort_col.asc()
+    query = query.order_by(primary_order.nulls_last())
+    if sort_by != "created_at":
+        query = query.order_by(LibraryItem.created_at.desc())
+    query = query.order_by(LibraryItem.id.desc())
     items = query.offset(offset).limit(limit).all()
+
+    item_ids = [item.id for item in items]
+    latest_status: dict[str, str] = {}
+    if item_ids:
+        linked_jobs = (
+            db.query(ItemSource.library_item_id, ProcessingJob.status)
+            .join(ProcessingJob, ProcessingJob.source_asset_id == ItemSource.source_asset_id)
+            .join(SourceAsset, SourceAsset.id == ItemSource.source_asset_id)
+            .filter(
+                ItemSource.library_item_id.in_(item_ids),
+                ProcessingJob.user_id == current_user.id,
+                SourceAsset.user_id == current_user.id,
+            )
+            .order_by(ProcessingJob.created_at.desc(), ProcessingJob.id.desc())
+        )
+        for item_id, job_status in linked_jobs:
+            latest_status.setdefault(item_id, job_status)
 
     for item in items:
         populate_item_media_urls(item)
+        item.processing_status = latest_status.get(item.id)
 
     return LibraryItemListResponse(total=total, items=items)
+
+
+@router.get("/stats", response_model=LibraryStatsResponse)
+def get_library_stats(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LibraryStatsResponse:
+    rows = (
+        db.query(LibraryItem.consumption_status, LibraryItem.verification_status, func.count())
+        .filter(LibraryItem.user_id == current_user.id)
+        .group_by(LibraryItem.consumption_status, LibraryItem.verification_status)
+        .all()
+    )
+    stats = LibraryStatsResponse()
+    for consumption, verification, count in rows:
+        stats.total += count
+        if consumption in stats.by_status:
+            stats.by_status[consumption] += count
+        if verification == "needs_review":
+            stats.needs_review += count
+        elif verification == "unverified":
+            stats.unverified += count
+    return stats
 
 
 @router.get("/subcategories", response_model=List[str])
@@ -120,7 +194,15 @@ def create_library_item(
     db: Session = Depends(get_db)
 ):
     subcat = payload.subcategory or resolve_subcategory(payload.content_type)
-    d_url = payload.direct_url or generate_direct_link(payload.title, payload.creator, payload.content_type)
+    is_text_note = payload.content_type == "other" and subcat.strip().lower() == "text note"
+    if is_text_note and (
+        not payload.title.strip() or len(payload.title) > 160 or
+        not payload.overview or not payload.overview.strip() or len(payload.overview) > 12000
+    ):
+        raise HTTPException(status_code=422, detail="Text notes need a title (1–160 characters) and text (1–12,000 characters)")
+    d_url = payload.direct_url
+    if not d_url and not is_text_note:
+        d_url = generate_direct_link(payload.title, payload.creator, payload.content_type)
     item = LibraryItem(
         user_id=current_user.id,
         title=payload.title,
@@ -136,6 +218,10 @@ def create_library_item(
         external_id=payload.external_id,
         provider_metadata=payload.provider_metadata,
         user_rating=payload.user_rating,
+        favorite=payload.favorite,
+        archived=payload.archived,
+        tags=payload.tags,
+        collections=payload.collections,
         verification_status="manual_entry"
     )
     db.add(item)
@@ -176,8 +262,11 @@ async def get_library_item(
 
     for item_source in item.sources:
         asset = item_source.source_asset
-        if asset:
-            signed_url = await storage.get_signed_url(asset.file_path, expires_in_seconds=900)
+        if asset and asset.user_id == current_user.id:
+            signed_url = (
+                await sign_owned_media(storage, asset.file_path, current_user.id)
+                if asset.mime_type in PREVIEW_IMAGE_TYPES else None
+            )
             linked_sources.append(
                 LinkedSourceAsset(
                     id=asset.id,
@@ -195,6 +284,18 @@ async def get_library_item(
             )
 
     screenshot_url = populate_item_media_urls(item)
+    history = []
+    if linked_sources:
+        history = (
+            db.query(ProcessingRun)
+            .filter(
+                ProcessingRun.user_id == current_user.id,
+                ProcessingRun.source_asset_id.in_([source.id for source in linked_sources]),
+            )
+            .order_by(ProcessingRun.created_at.desc(), ProcessingRun.id.desc())
+            .limit(30)
+            .all()
+        )
 
     return LibraryItemDetailResponse(
         id=item.id,
@@ -212,11 +313,16 @@ async def get_library_item(
         external_id=item.external_id,
         provider_metadata=item.provider_metadata,
         user_rating=float(item.user_rating) if item.user_rating is not None else None,
+        favorite=item.favorite,
+        archived=item.archived,
+        tags=item.tags,
+        collections=item.collections,
         verification_status=item.verification_status,
         screenshot_url=screenshot_url,
         created_at=item.created_at,
         updated_at=item.updated_at,
         sources=linked_sources,
+        processing_history=[ItemProcessingRun.model_validate(run) for run in history],
     )
 
 
@@ -271,7 +377,10 @@ def verify_library_item(
         cand.resolution_status = "resolved"
         cand.resolved_at = now
         if cand.job_id:
-            parent_job = db.query(ProcessingJob).filter(ProcessingJob.id == cand.job_id).first()
+            parent_job = db.query(ProcessingJob).filter(
+                ProcessingJob.id == cand.job_id,
+                ProcessingJob.user_id == current_user.id,
+            ).first()
             if parent_job and parent_job.status == "needs_review":
                 parent_job.status = "identified"
 
@@ -306,7 +415,10 @@ def verify_all_library_items(
             cand.resolution_status = "resolved"
             cand.resolved_at = now
             if cand.job_id:
-                parent_job = db.query(ProcessingJob).filter(ProcessingJob.id == cand.job_id).first()
+                parent_job = db.query(ProcessingJob).filter(
+                    ProcessingJob.id == cand.job_id,
+                    ProcessingJob.user_id == current_user.id,
+                ).first()
                 if parent_job and parent_job.status == "needs_review":
                     parent_job.status = "identified"
 
