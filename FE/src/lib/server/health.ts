@@ -53,13 +53,18 @@ export async function buildHealthReport(): Promise<HealthReport> {
   // Detect migrations that have not been applied to this database. The app
   // degrades gracefully, but the operator should know why some fields are only
   // recoverable from JSONB metadata.
-  const pendingColumns: string[] = [];
+  const pendingSchema: string[] = [];
   const schemaProbes: Array<{ table: string; column: string }> = [
     { table: "library_items", column: "direct_url" },
     { table: "library_items", column: "subcategory" },
+    { table: "library_items", column: "favorite" },
+    { table: "library_items", column: "archived" },
+    { table: "library_items", column: "tags" },
+    { table: "library_items", column: "collections" },
     { table: "identification_candidates", column: "direct_url" },
     { table: "identification_candidates", column: "suggested_subcategory" },
   ];
+  const schemaTables = ["news_articles", "news_briefings", "automation_rules", "notifications"];
   for (const probe of schemaProbes) {
     try {
       const { error } = await getSupabaseAdmin()
@@ -67,7 +72,17 @@ export async function buildHealthReport(): Promise<HealthReport> {
         .select(probe.column)
         .limit(1);
       if (error && missingColumnFromError(error)) {
-        pendingColumns.push(`${probe.table}.${probe.column}`);
+        pendingSchema.push(`${probe.table}.${probe.column}`);
+      }
+    } catch {
+      // Ignore probe failures; the main database check already reports them.
+    }
+  }
+  for (const table of schemaTables) {
+    try {
+      const { error } = await getSupabaseAdmin().from(table).select("id").limit(1);
+      if (error && (error.code === "PGRST205" || /schema cache|could not find the table/i.test(error.message))) {
+        pendingSchema.push(`table ${table}`);
       }
     } catch {
       // Ignore probe failures; the main database check already reports them.
@@ -75,12 +90,12 @@ export async function buildHealthReport(): Promise<HealthReport> {
   }
 
   const status: HealthReport["status"] =
-    database === "connected" && aiConfigured && pendingColumns.length === 0
+    database === "connected" && aiConfigured && pendingSchema.length === 0
       ? "healthy"
       : "degraded";
 
-  if (pendingColumns.length > 0) {
-    console.warn(`[Health] Pending migrations for columns: ${pendingColumns.join(", ")}`);
+  if (pendingSchema.length > 0) {
+    console.warn(`[Health] Pending migrations for: ${pendingSchema.join(", ")}`);
   }
 
   return {
@@ -89,6 +104,6 @@ export async function buildHealthReport(): Promise<HealthReport> {
     database,
     storage,
     ai: { configured: aiConfigured },
-    schema: { pending: pendingColumns.length > 0 },
+    schema: { pending: pendingSchema.length > 0 },
   };
 }

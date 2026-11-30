@@ -42,56 +42,184 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-@layer components {
-  .mm-workspace {
-    @apply mx-auto flex w-full max-w-[92rem] min-w-0 flex-1 flex-col gap-6 px-4 py-6 sm:px-7 lg:px-10 lg:py-9;
-  }
+/* Component classes are written as plain CSS on purpose: a Tailwind version
+   change must never be able to drop them from the production stylesheet. */
+.mm-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 92rem;
+  min-width: 0;
+  margin-inline: auto;
+  padding: 1.5rem 1rem;
+}
 
-  .mm-page-intro {
-    @apply relative flex flex-col justify-between gap-6 overflow-hidden rounded-[1.6rem] border border-amber-200 p-6 sm:p-8 xl:flex-row xl:items-end;
-    background: radial-gradient(ellipse at 100% 0%, #dddaff, transparent 68%), linear-gradient(110deg, #ffffff, #f3f1ff);
-  }
+@media (min-width: 640px) {
+  .mm-workspace { padding-inline: 1.75rem; }
+}
 
-  .mm-eyebrow {
-    @apply inline-flex items-center gap-2 text-[0.67rem] font-semibold uppercase tracking-[0.19em] text-amber-800;
-  }
+@media (min-width: 1024px) {
+  .mm-workspace { padding-inline: 2.5rem; padding-block: 2.25rem; }
+}
 
-  .mm-page-title {
-    @apply mt-2 text-4xl leading-[1.04] font-semibold tracking-[-0.063em] text-stone-900 sm:text-5xl;
-  }
+.mm-page-intro {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.5rem;
+  overflow: hidden;
+  border-radius: 1.6rem;
+  border: 1px solid #fde68a;
+  padding: 1.5rem;
+  background: radial-gradient(ellipse at 100% 0%, #dddaff, transparent 68%), linear-gradient(110deg, #ffffff, #f3f1ff);
+}
 
-  .mm-primary, .mm-secondary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-[background-color,border-color,transform,box-shadow] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
-  }
+@media (min-width: 640px) {
+  .mm-page-intro { padding: 2rem; }
+}
 
-  .mm-primary {
-    @apply border-amber-600 bg-amber-600 text-white shadow-sm hover:border-amber-700 hover:bg-amber-700;
-  }
+@media (min-width: 1280px) {
+  .mm-page-intro { flex-direction: row; align-items: flex-end; }
+}
 
-  .mm-secondary {
-    @apply border-stone-200 bg-white text-stone-800 hover:border-amber-300 hover:bg-amber-50;
-  }
+.mm-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.67rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.19em;
+  color: #92400e;
+}
 
-  .mm-surface {
-    @apply rounded-2xl border border-stone-200 bg-white shadow-xs;
-  }
+.mm-page-title {
+  margin-top: 0.5rem;
+  font-size: 2.25rem;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.063em;
+  color: #1c1917;
+}
 
-  .mm-interactive-surface {
-    @apply rounded-2xl border border-stone-200 bg-white shadow-xs transition-[border-color,box-shadow] hover:border-amber-300 hover:shadow-md;
-  }
+@media (min-width: 640px) {
+  .mm-page-title { font-size: 3rem; }
+}
 
-  .mm-icon-button {
-    @apply inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-600 transition-colors hover:bg-amber-50 hover:text-amber-800;
-  }
+.mm-primary,
+.mm-secondary {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  padding-inline: 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
 
-  .mm-empty {
-    @apply flex min-h-[19rem] flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center sm:p-12;
-  }
+.mm-primary:active,
+.mm-secondary:active {
+  transform: scale(0.98);
+}
 
-  .mm-panel {
-    @apply w-full overflow-y-auto border-stone-200 bg-white shadow-2xl;
-    animation: mm-panel-in 180ms ease-out both;
-  }
+.mm-primary:disabled,
+.mm-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.mm-primary {
+  border-color: #d97706;
+  background-color: #d97706;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
+}
+
+.mm-primary:hover:not(:disabled) {
+  border-color: #b45309;
+  background-color: #b45309;
+}
+
+.mm-secondary {
+  border-color: #e7e5e4;
+  background-color: #ffffff;
+  color: #292524;
+}
+
+.mm-secondary:hover:not(:disabled) {
+  border-color: #fcd34d;
+  background-color: #fffbeb;
+}
+
+.mm-surface {
+  border-radius: 1rem;
+  border: 1px solid #e7e5e4;
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.05);
+}
+
+.mm-interactive-surface {
+  border-radius: 1rem;
+  border: 1px solid #e7e5e4;
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.05);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.mm-interactive-surface:hover {
+  border-color: #fcd34d;
+  box-shadow: 0 4px 6px -1px rgba(28, 25, 23, 0.1), 0 2px 4px -2px rgba(28, 25, 23, 0.1);
+}
+
+.mm-icon-button {
+  display: inline-flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  color: #57534e;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.mm-icon-button:hover {
+  background-color: #fffbeb;
+  color: #92400e;
+}
+
+.mm-empty {
+  display: flex;
+  flex-direction: column;
+  min-height: 19rem;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  border-radius: 1rem;
+  border: 1px dashed #d6d3d1;
+  background-color: #ffffff;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+@media (min-width: 640px) {
+  .mm-empty { padding: 3rem; }
+}
+
+.mm-panel {
+  width: 100%;
+  overflow-y: auto;
+  border-color: #e7e5e4;
+  background-color: #ffffff;
+  box-shadow: 0 25px 50px -12px rgba(28, 25, 23, 0.25);
+  animation: mm-panel-in 180ms ease-out both;
 }
 
 .mm-drawer {
