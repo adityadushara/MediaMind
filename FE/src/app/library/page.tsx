@@ -66,6 +66,7 @@ import {
   Check,
   Edit3,
   Sparkles,
+  Filter,
   SlidersHorizontal,
   ArrowRight,
   Loader2,
@@ -285,6 +286,7 @@ function LibraryWorkspace({ query }: { query: string }) {
   } | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(() => urlParams.get("upload") === "true");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedType, setSelectedType] = useState<string>("all");
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>("all");
   const [subcategories, setSubcategories] = useState<string[]>([]);
@@ -424,6 +426,13 @@ function LibraryWorkspace({ query }: { query: string }) {
     refreshItems(request.signal);
     return () => request.abort();
   }, [refreshItems]);
+
+  const secondaryFilterCount =
+    (selectedSubcategory !== "all" ? 1 : 0) +
+    (archived ? 1 : 0) +
+    (favorites ? 1 : 0) +
+    (tag.trim() ? 1 : 0) +
+    (collection.trim() ? 1 : 0);
 
   const hasActiveFilters =
     selectedType !== "all" ||
@@ -874,8 +883,8 @@ function LibraryWorkspace({ query }: { query: string }) {
             </div>
           </section>
 
-          {/* Subcategory / Topic Filter Pills */}
-          {subcategories.length > 0 && (
+          {/* Secondary filters stay out of the way until asked for. */}
+          {filtersOpen && subcategories.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-sm space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-500">
                 <Tag className="h-3.5 w-3.5 text-amber-600" />
@@ -973,9 +982,24 @@ function LibraryWorkspace({ query }: { query: string }) {
                   aria-label="Review status"
                 />
               </div>
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="library-more-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 transition-colors hover:border-amber-300 hover:bg-amber-50"
+              >
+                <Filter size={14} aria-hidden="true" />
+                {filtersOpen ? "Hide filters" : "More filters"}
+                {secondaryFilterCount > 0 && (
+                  <span className="grid size-4 place-items-center rounded-full bg-amber-600 text-[10px] font-bold text-white">
+                    {secondaryFilterCount}
+                  </span>
+                )}
+              </button>
               {hasActiveFilters && (
                 <button type="button" onClick={clearFilters} className="min-h-9 rounded-md px-2 text-xs font-semibold text-amber-700 hover:bg-amber-50">
-                  Reset filters
+                  Reset
                 </button>
               )}
             </div>
@@ -1012,6 +1036,7 @@ function LibraryWorkspace({ query }: { query: string }) {
             </div>
           </div>
 
+          {filtersOpen && (
           <div className="mm-surface flex flex-wrap items-end gap-3 p-4" aria-label="Library organization filters" role="group">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={archived ? "mm-primary" : "mm-secondary"} aria-pressed={archived} onClick={() => { setPage(1); setArchived((value) => !value); }}>
@@ -1028,6 +1053,7 @@ function LibraryWorkspace({ query }: { query: string }) {
               <input maxLength={48} value={collection} placeholder="Exact collection" onChange={(event) => { setPage(1); setCollection(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]" />
             </label>
           </div>
+          )}
 
           {total > 0 && (
             <nav aria-label="Library pagination" className="mm-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">

@@ -238,9 +238,15 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+/* Buttons, links and custom controls get the shared ring. Text fields style
+   their own focus state, so they must not also receive a second outline. */
+:where(button, a, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 3px;
+}
+
+:where(input, textarea, select):focus-visible {
+  outline: none;
 }
 
 button:not(:disabled) { cursor: pointer; }

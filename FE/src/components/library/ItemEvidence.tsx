@@ -65,8 +65,12 @@ export function ItemEvidence({ item }: { item: LibraryItemDetail }) {
           </ul>
         )}
       </section>
-      <section aria-labelledby="item-history-heading" className="rounded-xl border border-stone-200 bg-white p-5">
-        <h2 id="item-history-heading" className="font-semibold">Processing history</h2>
+      <details className="group rounded-xl border border-stone-200 bg-white p-5">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold">
+          <span>Processing history</span>
+          <span className="text-xs font-medium text-stone-500 group-open:hidden">Show</span>
+          <span className="hidden text-xs font-medium text-stone-500 group-open:inline">Hide</span>
+        </summary>
         {runs.length === 0 ? (
           <p className="mt-2 text-sm text-stone-600">No processing runs have been recorded for the linked sources.</p>
         ) : (
@@ -84,7 +88,7 @@ export function ItemEvidence({ item }: { item: LibraryItemDetail }) {
             </ul>
           </>
         )}
-      </section>
+      </details>
       <ImageViewerModal isOpen={original !== null} onClose={() => setOriginal(null)} imageUrl={original?.signed_url} title={original?.file_name} altText={original?.file_name} />
     </>
   );

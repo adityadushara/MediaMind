@@ -139,13 +139,13 @@ export function LibraryItemPage({ id }: { id: string }) {
               </section>
               <ItemEvidence item={item} />
               <ItemOrganization item={item} onSaved={(organization) => setItem((current) => current && { ...current, ...organization })} />
-              <section aria-labelledby="item-record-heading" className="rounded-xl border border-stone-200 bg-white p-5">
-                <h2 id="item-record-heading" className="font-semibold">Saved item record</h2>
+              <details className="rounded-xl border border-stone-200 bg-white p-5">
+                <summary className="cursor-pointer list-none font-semibold">Saved item record</summary>
                 <dl className="mt-2 grid gap-3 text-sm sm:grid-cols-2">
                   <div><dt className="font-medium">Added</dt><dd className="text-stone-600">{formatItemDate(item.created_at)}</dd></div>
                   <div><dt className="font-medium">Last updated</dt><dd className="text-stone-600">{formatItemDate(item.updated_at)}</dd></div>
                 </dl>
-              </section>
+              </details>
             </>
           )}
         </main>
