@@ -344,6 +344,19 @@ def update_library_item(
     for field, value in update_data.items():
         setattr(item, field, value)
 
+    # A human confirmation also clears the AI match from the review queue,
+    # otherwise the item stays "pending review" in counts while looking verified.
+    if update_data.get("verification_status") == "verified":
+        now = datetime.now(timezone.utc)
+        for candidate in db.query(IdentificationCandidate).filter(
+            IdentificationCandidate.resolved_library_item_id == item.id,
+            IdentificationCandidate.user_id == current_user.id,
+            IdentificationCandidate.review_status.notin_(["accepted", "rejected"]),
+        ):
+            candidate.review_status = "accepted"
+            candidate.resolution_status = "resolved"
+            candidate.resolved_at = now
+
     db.commit()
     db.refresh(item)
     populate_item_media_urls(item)

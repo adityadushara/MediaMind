@@ -200,6 +200,22 @@ export async function PATCH(
     }
     if (!result.data) return NextResponse.json({ detail: "Library item not found" }, { status: 404 });
 
+    if ((updates.verification_status as string | undefined) === "verified") {
+      const { error: candidateError } = await db
+        .from("identification_candidates")
+        .update({
+          review_status: "accepted",
+          resolution_status: "resolved",
+          resolved_at: new Date().toISOString(),
+        })
+        .eq("resolved_library_item_id", id)
+        .eq("user_id", user.id)
+        .not("review_status", "in", "(accepted,rejected)");
+      if (candidateError) {
+        console.warn("[Library] Could not clear review candidates for a verified item");
+      }
+    }
+
     const updated = result.data as Record<string, unknown> & {
       title?: string;
       creator?: string | null;
