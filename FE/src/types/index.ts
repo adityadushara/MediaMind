@@ -160,6 +160,8 @@ export interface SourceAsset {
   idempotency_key?: string | null;
   signed_url?: string | null;
   latest_status?: JobStatus | null;
+  /** Title of the library item this original belongs to, when it has one. */
+  item_title?: string | null;
   created_at: string;
 }
 

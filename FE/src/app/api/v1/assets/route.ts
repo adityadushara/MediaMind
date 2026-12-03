@@ -43,6 +43,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ detail: "Request failed. Please try again." }, { status: 500 });
   }
 
+  const assetIds = (assets || []).map((asset) => asset.id);
+  const titles = new Map<string, string>();
+  if (assetIds.length > 0) {
+    const { data: links } = await db
+      .from("item_sources")
+      .select("source_asset_id, library_items(title)")
+      .in("source_asset_id", assetIds)
+      .eq("user_id", user.id);
+    for (const link of links ?? []) {
+      const row = link as { source_asset_id?: string; library_items?: { title?: string } | Array<{ title?: string }> };
+      const linked = Array.isArray(row.library_items) ? row.library_items[0] : row.library_items;
+      if (row.source_asset_id && linked?.title && !titles.has(row.source_asset_id)) {
+        titles.set(row.source_asset_id, linked.title);
+      }
+    }
+  }
+
   const enriched = await Promise.all(
     (assets || []).map(async (asset) => {
       const jobs = asset.processing_jobs || [];
@@ -60,6 +77,8 @@ export async function GET(req: NextRequest) {
         signed_url: buildMediaProxyUrl(asset.id, "original"),
         latest_status: latestJob?.status || null,
         latest_job: latestJob,
+        // Cards read as the saved work, with the file name kept as provenance.
+        item_title: titles.get(asset.id) ?? null,
       };
     })
   );

@@ -339,6 +339,15 @@ export async function getLibraryItems(params?: {
   return options?.fresh ? revalidate<LibraryItemListResponse>(path) : fetchJsonCached<LibraryItemListResponse>(path);
 }
 
+/** Ask the server to fill in missing book covers / film posters. */
+export async function refreshLibraryCovers(): Promise<{ updated: number; remaining: number }> {
+  const result = await fetchJson<{ updated: number; remaining: number }>("/api/v1/library/covers", {
+    method: "POST",
+  });
+  if (result.updated > 0) markApiCacheStale();
+  return result;
+}
+
 export async function getLibraryStats(options?: { fresh?: boolean }): Promise<LibraryStats> {
   const read = options?.fresh ? revalidate : fetchJsonCached;
   return read<LibraryStats>("/api/v1/library/stats");

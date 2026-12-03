@@ -313,26 +313,27 @@ export default function SourcesPage() {
           )}
 
           {/* Header */}
-          <section className="mm-page-intro" aria-labelledby="sources-heading">
-            <div>
-              <span className="mm-eyebrow"><ImageIcon size={14} aria-hidden="true" /> Source vault</span>
-              <h1 id="sources-heading" className="mm-page-title">Saved Sources</h1>
-              <p className="mt-3 max-w-lg text-sm leading-relaxed text-stone-600 sm:text-base">
-                Inspect original screenshots, documents and captured webpages without changing your library entries.
-              </p>
-            </div>
+          <section className="mm-surface px-4 py-3.5 sm:px-5" aria-labelledby="sources-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 id="sources-heading" className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">Saved Sources</h1>
+                <p className="mt-0.5 text-xs text-stone-600 sm:text-sm">
+                  The originals behind your library entries, always kept as uploaded.
+                </p>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => loadSources()}
-                disabled={isLoading}
-                className="mm-secondary"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
-                <span>Refresh Vault</span>
-              </button>
-              <Link href="/capture" className="mm-primary"><Plus size={16} /> Add a source</Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => loadSources()}
+                  disabled={isLoading}
+                  className="mm-secondary min-h-9 px-3 text-xs"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
+                  <span>Refresh</span>
+                </button>
+                <Link href="/capture" className="mm-primary min-h-9 px-3 text-xs"><Plus size={14} /> Add a source</Link>
+              </div>
             </div>
           </section>
 
@@ -342,7 +343,7 @@ export default function SourcesPage() {
               <SlidersHorizontal size={15} className="shrink-0" aria-hidden="true" />
               <span className="wrap-anywhere">
               {searchQuery.trim()
-                ? `Filtering by file name: “${searchQuery.trim()}”`
+                ? `Filtering by name: “${searchQuery.trim()}”`
                 : `${totalCount} ${totalCount === 1 ? "source" : "sources"}`}
               </span>
             </p>
@@ -404,7 +405,7 @@ export default function SourcesPage() {
                   key={asset.id}
                   className="mm-interactive-surface group relative flex min-w-0 flex-col justify-between gap-3 p-3.5"
                 >
-                  <button type="button" aria-label={`Inspect ${asset.file_name}`} className="block min-w-0 space-y-3 rounded-xl text-left after:absolute after:inset-0 after:rounded-2xl after:content-['']" onClick={() => handleOpenDetail(asset.id)}>
+                  <button type="button" aria-label={`Inspect ${asset.item_title || asset.file_name}`} className="block min-w-0 space-y-3 rounded-xl text-left after:absolute after:inset-0 after:rounded-2xl after:content-['']" onClick={() => handleOpenDetail(asset.id)}>
                     {/* Thumbnail preview */}
                     <div className="relative aspect-video rounded-xl overflow-hidden bg-stone-100 border border-stone-200 flex items-center justify-center">
                       {asset.signed_url && canPreviewSource(asset.mime_type) ? (
@@ -428,8 +429,11 @@ export default function SourcesPage() {
                         </span>
                         {getStatusBadge(asset.latest_status)}
                       </div>
-                      <p className="text-xs font-bold text-stone-900 truncate group-hover:text-amber-700 transition-colors">
-                        {asset.file_name}
+                      <p className="text-sm font-semibold text-stone-900 line-clamp-2 group-hover:text-amber-700 transition-colors">
+                        {asset.item_title || asset.file_name}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-stone-500">
+                        {asset.item_title ? asset.file_name : "Not linked to an item"}
                       </p>
                       <p className="text-[10px] text-stone-500 font-mono">
                         {(asset.file_size_bytes / (1024 * 1024)).toFixed(2)} MB • {new Date(asset.created_at).toLocaleDateString()}
@@ -500,7 +504,7 @@ export default function SourcesPage() {
                 <div>
                   <span className="mm-eyebrow">Original source</span>
                   <h3 id="source-detail-title" className="break-all text-xl font-semibold tracking-tight text-stone-900">
-                    {selectedAsset.file_name}
+                    {selectedAsset.item_title || selectedAsset.file_name}
                   </h3>
                   <p className="text-xs font-mono text-stone-500">ID: {selectedAsset.id}</p>
                 </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState, useCallback } from "react";
+import React, { Suspense, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -10,6 +10,7 @@ import { QuickUploadModal } from "@/components/dashboard/QuickUploadModal";
 import { describeDirectLink } from "@/lib/links";
 import {
   getLibraryItems,
+  refreshLibraryCovers,
   getLibraryItemDetail,
   updateLibraryItem,
   deleteLibraryItem,
@@ -120,11 +121,11 @@ function MediaItemThumbnail({
   viewMode?: "grid" | "list";
   badge: { icon: React.ReactNode; label: string; bg: string };
 }) {
-  const primaryUrl = item.cover_image_url || item.screenshot_url || "";
-  const fallbackUrl =
-    item.screenshot_url && item.screenshot_url !== item.cover_image_url
-      ? item.screenshot_url
-      : "";
+  // Cards always show the work's own artwork. The uploaded screenshot is
+  // evidence, available on the item page, not the card's cover.
+  const hasArtwork = Boolean(item.cover_image_url) && !item.cover_image_url!.startsWith("/api/v1/assets/media/");
+  const primaryUrl = hasArtwork ? item.cover_image_url! : "";
+  const fallbackUrl = "";
 
   const [src, setSrc] = useState<string>(resolveMediaUrl(primaryUrl));
   const [triedFallback, setTriedFallback] = useState(false);
@@ -162,7 +163,7 @@ function MediaItemThumbnail({
         className={`h-16 w-16 rounded-xl overflow-hidden border border-stone-200 bg-stone-100 shrink-0 relative flex items-center justify-center shadow-2xs ${
           hasImage ? "cursor-pointer group/listthumb" : ""
         }`}
-        title={hasImage ? "Click to view full screenshot" : undefined}
+        title={hasImage ? `View cover: ${item.title}` : undefined}
       >
         {hasImage ? (
           /* eslint-disable-next-line @next/next/no-img-element */
@@ -189,7 +190,7 @@ function MediaItemThumbnail({
       className={`relative mb-4 flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-amber-100 bg-linear-to-br from-stone-100 to-amber-100 ${
         hasImage ? "cursor-pointer group/thumb" : ""
       }`}
-      title={hasImage ? "Click to view full screenshot & inspect" : undefined}
+      title={hasImage ? `View cover: ${item.title}` : undefined}
     >
       {hasImage ? (
         /* eslint-disable-next-line @next/next/no-img-element */
@@ -219,7 +220,7 @@ function MediaItemThumbnail({
         <span className="absolute inset-0 flex items-center justify-center bg-stone-900/0 transition-colors group-hover/thumb:bg-stone-900/20 group-focus-visible/thumb:bg-stone-900/20">
           <span className="flex items-center gap-1.5 rounded-lg bg-stone-900/85 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-md backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
             <ZoomIn className="h-3.5 w-3.5" />
-            <span>Zoom Image</span>
+            <span>View cover</span>
           </span>
         </span>
       )}
@@ -338,7 +339,7 @@ function LibraryWorkspace({ query }: { query: string }) {
   const requestKey = JSON.stringify([filterKey, offset, listRevision]);
   const isLoading = listResult?.key !== requestKey;
   const loadFailed = !isLoading && listResult.data === null;
-  const items = (!isLoading && listResult.data?.items) || [];
+  const items = useMemo(() => (!isLoading && listResult.data?.items) || [], [isLoading, listResult]);
   const total = listResult?.filterKey === filterKey ? listResult.data?.total ?? 0 : 0;
   const pageCount = Math.max(1, Math.ceil(total / LIBRARY_PAGE_SIZE));
 
@@ -416,6 +417,23 @@ function LibraryWorkspace({ query }: { query: string }) {
     refreshItems(request.signal);
     return () => request.abort();
   }, [refreshItems]);
+
+  const coversRequested = useRef(false);
+  useEffect(() => {
+    if (coversRequested.current || isLoading || !items.length) return;
+    const needsCover = items.some(
+      (item) => !item.cover_image_url || item.cover_image_url.startsWith("/api/v1/assets/media/"),
+    );
+    if (!needsCover) return;
+    coversRequested.current = true;
+    void (async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const result = await refreshLibraryCovers().catch(() => null);
+        if (!result || result.updated === 0 || result.remaining === 0) break;
+      }
+      setListRevision((revision) => revision + 1);
+    })();
+  }, [items, isLoading]);
 
   const secondaryFilterCount =
     (selectedSubcategory !== "all" ? 1 : 0) +
