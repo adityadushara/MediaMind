@@ -65,6 +65,17 @@ async function bookCover(title: string, creator: string | null): Promise<string 
     : null;
 }
 
+/** Some film articles carry no lead image in the summary API; Wikidata usually still has one. */
+async function wikidataImage(entityId: string): Promise<string | null> {
+  const entity = await getJson<{
+    entities?: Record<string, { claims?: Record<string, Array<{ mainsnak?: { datavalue?: { value?: unknown } } }>> }>;
+  }>(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(entityId)}&props=claims&format=json&origin=*`);
+  const record = entity?.entities?.[entityId];
+  const fileName = record?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+  if (typeof fileName !== "string" || !fileName.trim()) return null;
+  return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileName.trim())}?width=600`;
+}
+
 async function wikipediaCover(title: string, year: number | null, isSeries: boolean): Promise<string | null> {
   const candidates = [
     isSeries ? null : year ? `${title} (${year} film)` : null,
@@ -78,6 +89,7 @@ async function wikipediaCover(title: string, year: number | null, isSeries: bool
       title?: string;
       description?: string;
       extract?: string;
+      wikibase_item?: string;
       originalimage?: { source?: string };
       thumbnail?: { source?: string };
     }>(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(candidate.replace(/ /g, "_"))}`);
@@ -90,6 +102,10 @@ async function wikipediaCover(title: string, year: number | null, isSeries: bool
     if (!looksRight) continue;
     const image = summary.originalimage?.source ?? summary.thumbnail?.source;
     if (image) return image;
+    if (summary.wikibase_item) {
+      const fromWikidata = await wikidataImage(summary.wikibase_item);
+      if (fromWikidata) return fromWikidata;
+    }
   }
   return null;
 }
