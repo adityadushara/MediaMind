@@ -64,7 +64,7 @@ export function ImageViewerModal({
   return (
     <ModalShell
       labelledBy={titleId}
-      className="max-w-5xl"
+      className="w-fit max-w-[min(92vw,60rem)]"
       onClose={onClose}
     >
       <div className="flex max-h-[calc(100dvh-1.5rem)] flex-col sm:max-h-[calc(100dvh-3rem)]">
@@ -135,8 +135,9 @@ export function ImageViewerModal({
           </button>
         </div>
 
-        {/* Image Display Canvas */}
-        <div className="min-h-0 flex-1 overflow-auto bg-stone-100 p-3 sm:p-4" tabIndex={0} role="region" aria-label="Screenshot canvas">
+        {/* Image Display Canvas. The dialog hugs the artwork, so a portrait
+            poster does not float in a wide empty panel. */}
+        <div className="min-h-0 flex-1 overflow-auto bg-stone-100 p-2 sm:p-3" tabIndex={0} role="region" aria-label="Artwork canvas">
           {hasError ? (
             <div role="alert" className="mx-auto max-w-sm space-y-3 p-5 text-center">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
@@ -170,31 +171,27 @@ export function ImageViewerModal({
               </div>
             </div>
           ) : (
-            <div
-              className="grid min-w-full justify-items-center [container-type:inline-size]"
-            >
-              <div className="relative grid min-h-[18rem] w-full place-items-center">
-                {isLoading && (
-                  <p role="status" className="absolute inset-0 grid place-items-center gap-2 text-sm text-stone-600">
-                    <span className="flex items-center gap-2">
-                      <span className="size-4 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600" aria-hidden="true" />
-                      Loading original…
-                    </span>
-                  </p>
-                )}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={resolvedSrc}
-                  alt={altText}
-                  referrerPolicy="no-referrer"
-                  loading="eager"
-                  decoding="async"
-                  onLoad={() => setIsLoading(false)}
-                  onError={handleImageError}
-                  className={`h-auto w-auto max-h-[min(66dvh,45rem)] max-w-[100cqw] justify-self-start rounded-xl border border-stone-200 bg-white shadow-sm ${isLoading ? "opacity-0" : "opacity-100"} transition-opacity`}
-                  style={{ zoom, marginInline: "auto" }}
-                />
-              </div>
+            <div className="relative mx-auto grid w-fit min-w-[10rem] place-items-center">
+              {isLoading && (
+                <p role="status" className="absolute inset-0 grid min-h-[10rem] place-items-center gap-2 text-sm text-stone-600">
+                  <span className="flex items-center gap-2">
+                    <span className="size-4 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600" aria-hidden="true" />
+                    Loading…
+                  </span>
+                </p>
+              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={resolvedSrc}
+                alt={altText}
+                referrerPolicy="no-referrer"
+                loading="eager"
+                decoding="async"
+                onLoad={() => setIsLoading(false)}
+                onError={handleImageError}
+                className={`h-auto w-auto max-h-[min(70dvh,40rem)] max-w-[min(88vw,52rem)] rounded-xl border border-stone-200 bg-white shadow-sm ${isLoading ? "opacity-0" : "opacity-100"} transition-opacity`}
+                style={{ zoom }}
+              />
             </div>
           )}
         </div>
