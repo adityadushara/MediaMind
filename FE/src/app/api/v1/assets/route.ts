@@ -48,14 +48,22 @@ export async function GET(req: NextRequest) {
   if (assetIds.length > 0) {
     const { data: links } = await db
       .from("item_sources")
-      .select("source_asset_id, library_items(title)")
-      .in("source_asset_id", assetIds)
-      .eq("user_id", user.id);
-    for (const link of links ?? []) {
-      const row = link as { source_asset_id?: string; library_items?: { title?: string } | Array<{ title?: string }> };
-      const linked = Array.isArray(row.library_items) ? row.library_items[0] : row.library_items;
-      if (row.source_asset_id && linked?.title && !titles.has(row.source_asset_id)) {
-        titles.set(row.source_asset_id, linked.title);
+      .select("source_asset_id, library_item_id")
+      .in("source_asset_id", assetIds);
+    const linkRows = (links ?? []) as Array<{ source_asset_id?: string; library_item_id?: string }>;
+    const itemIds = [...new Set(linkRows.map((link) => link.library_item_id).filter(Boolean))] as string[];
+    if (itemIds.length > 0) {
+      const { data: items } = await db
+        .from("library_items")
+        .select("id, title")
+        .in("id", itemIds)
+        .eq("user_id", user.id);
+      const titleById = new Map((items ?? []).map((item) => [item.id as string, item.title as string]));
+      for (const link of linkRows) {
+        const title = link.library_item_id ? titleById.get(link.library_item_id) : undefined;
+        if (link.source_asset_id && title && !titles.has(link.source_asset_id)) {
+          titles.set(link.source_asset_id, title);
+        }
       }
     }
   }
