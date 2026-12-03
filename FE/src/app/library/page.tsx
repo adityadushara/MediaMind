@@ -123,8 +123,7 @@ function MediaItemThumbnail({
 }) {
   // Cards always show the work's own artwork. The uploaded screenshot is
   // evidence, available on the item page, not the card's cover.
-  const hasArtwork = Boolean(item.cover_image_url) && !item.cover_image_url!.startsWith("/api/v1/assets/media/");
-  const primaryUrl = hasArtwork ? item.cover_image_url! : "";
+  const primaryUrl = isArtwork(item.cover_image_url) ? item.cover_image_url! : "";
   const fallbackUrl = "";
 
   const [src, setSrc] = useState<string>(resolveMediaUrl(primaryUrl));
@@ -228,6 +227,22 @@ function MediaItemThumbnail({
   );
 }
 
+function isArtwork(url?: string | null): boolean {
+  return Boolean(url) && !url!.startsWith("/api/v1/assets/media/");
+}
+
+/** Tapping a card's cover opens that cover; the screenshot stays under Sources. */
+function coverViewer(item: LibraryItem) {
+  const artwork = isArtwork(item.cover_image_url) ? item.cover_image_url! : "";
+  const screenshot = item.screenshot_url ?? "";
+  return {
+    url: artwork || screenshot || item.cover_image_url || "",
+    fallbackUrl: artwork && screenshot && screenshot !== artwork ? screenshot : undefined,
+    title: item.title,
+    subtitle: artwork ? "Cover artwork saved for this item." : undefined,
+  };
+}
+
 function isProcessing(item: LibraryItem): boolean {
   return item.processing_status === "queued" ||
     item.processing_status === "awaiting_identification" ||
@@ -295,6 +310,7 @@ function LibraryWorkspace({ query }: { query: string }) {
     url: string;
     fallbackUrl?: string;
     title: string;
+    subtitle?: string;
   } | null>(null);
 
   // Detail Drawer state
@@ -1185,18 +1201,7 @@ function LibraryWorkspace({ query }: { query: string }) {
                       {/* Real Cover Photo / Focused Thumbnail with Fail-Safe Screenshot Fallback */}
                       <MediaItemThumbnail
                         item={item}
-                        onInspect={() =>
-                          setViewerImage({
-                            url: item.screenshot_url || item.cover_image_url || "",
-                            fallbackUrl:
-                              item.screenshot_url &&
-                              item.cover_image_url &&
-                              item.screenshot_url !== item.cover_image_url
-                                ? item.cover_image_url
-                                : undefined,
-                            title: item.title,
-                          })
-                        }
+                        onInspect={() => setViewerImage(coverViewer(item))}
                         viewMode="grid"
                         badge={badge}
                       />
@@ -1322,18 +1327,7 @@ function LibraryWorkspace({ query }: { query: string }) {
                       {/* Real Photo Thumbnail */}
                       <MediaItemThumbnail
                         item={item}
-                        onInspect={() =>
-                          setViewerImage({
-                            url: item.screenshot_url || item.cover_image_url || "",
-                            fallbackUrl:
-                              item.screenshot_url &&
-                              item.cover_image_url &&
-                              item.screenshot_url !== item.cover_image_url
-                                ? item.cover_image_url
-                                : undefined,
-                            title: item.title,
-                          })
-                        }
+                        onInspect={() => setViewerImage(coverViewer(item))}
                         viewMode="list"
                         badge={badge}
                       />
@@ -1932,6 +1926,7 @@ function LibraryWorkspace({ query }: { query: string }) {
         imageUrl={viewerImage?.url}
         fallbackUrl={viewerImage?.fallbackUrl}
         title={viewerImage?.title}
+        subtitle={viewerImage?.subtitle}
       />
 
       {/* Confirmation Modal */}

@@ -12,6 +12,7 @@ interface ImageViewerModalProps {
   fallbackUrl?: string | null;
   altText?: string;
   title?: string;
+  subtitle?: string;
 }
 
 export function ImageViewerModal({
@@ -21,6 +22,7 @@ export function ImageViewerModal({
   fallbackUrl,
   altText = "Screenshot Preview",
   title = "Screenshot Inspection",
+  subtitle,
 }: ImageViewerModalProps) {
   const titleId = useId();
   const [zoom, setZoom] = useState(1);
@@ -71,7 +73,7 @@ export function ImageViewerModal({
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold leading-tight tracking-tight text-stone-900">{title}</h2>
             <p className="mt-1 text-xs text-stone-600">
-              Inspect the original screenshot.
+              {subtitle ?? "Inspect the original screenshot."}
             </p>
           </div>
 
