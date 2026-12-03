@@ -115,6 +115,25 @@ export async function GET(
       (kind === "crop" ? parts.length !== 3 || parts[1] !== "derivatives" : parts.length !== 2)) {
     return NextResponse.json({ detail: "Screenshot not found" }, { status: 404 });
   }
+  // Previewable images go straight to storage through a short-lived signed URL:
+  // relaying every byte through the function took ~8s for a single screenshot.
+  // Anything else (an HTML snapshot, a PDF) is still streamed here so it keeps
+  // a forced attachment disposition on the app's own origin.
+  if (canPreviewSource(mimeType)) {
+    const { data: signed, error: signedError } = await getSupabaseAdmin().storage
+      .from(bucket)
+      .createSignedUrl(objectKey, 3600);
+    if (signedError || !signed?.signedUrl) {
+      return NextResponse.redirect(
+        NextResponse.json({ detail: "Screenshot is temporarily unavailable" }, { status: 404 }).url
+      );
+    }
+    const redirect = NextResponse.redirect(signed.signedUrl, 307);
+    redirect.headers.set("Cache-Control", "private, max-age=600");
+    redirect.headers.set("X-Content-Type-Options", "nosniff");
+    return redirect;
+  }
+
   const { data: fileData, error: downloadError } = await getSupabaseAdmin().storage
     .from(bucket)
     .download(objectKey);
@@ -127,14 +146,13 @@ export async function GET(
   }
 
   const body = new Uint8Array(await fileData.arrayBuffer());
-  const preview = canPreviewSource(mimeType);
   return new NextResponse(body, {
     status: 200,
     headers: {
-      "Content-Type": preview ? mimeType : "application/octet-stream",
-      ...(preview ? {} : { "Content-Disposition": "attachment" }),
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": "attachment",
       "Content-Length": String(body.length),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });
