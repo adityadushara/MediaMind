@@ -107,7 +107,6 @@ export function DashboardOverview() {
     return () => clearInterval(timer);
   }, [hasActiveJobs, refreshData]);
 
-  const pendingReviewCount = stats.data?.needs_review ?? 0;
   const query = searchQuery.trim();
   const normalizedQuery = query.toLowerCase();
 
@@ -116,7 +115,7 @@ export function DashboardOverview() {
       <a href="#dashboard-overview" className="sr-only focus:not-sr-only focus:fixed focus:z-40 focus:m-3 focus:rounded-md focus:bg-white focus:p-3 focus:outline-2 focus:outline-[#5344dc]">
         Skip to dashboard content
       </a>
-      <Sidebar pendingReviewCount={pendingReviewCount} />
+      <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0">
         <Header
@@ -167,7 +166,7 @@ export function DashboardOverview() {
           </section>
 
           <DashboardPanel label="processing status" state={jobs} onRetry={refreshJobs}>
-            {(data) => <ProcessingStatusBanner jobs={data} pendingReviewCount={pendingReviewCount} onRetried={refreshData} />}
+            {(data) => <ProcessingStatusBanner jobs={data} onRetried={refreshData} />}
           </DashboardPanel>
           <DashboardPanel label="library totals" state={stats} onRetry={refreshStats}>
             {(data) => (

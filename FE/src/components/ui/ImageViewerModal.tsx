@@ -25,6 +25,7 @@ export function ImageViewerModal({
   const titleId = useId();
   const [zoom, setZoom] = useState(1);
   const [hasError, setHasError] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [triedFallback, setTriedFallback] = useState(false);
   const [prevImageUrl, setPrevImageUrl] = useState(imageUrl);
   const [prevFallbackUrl, setPrevFallbackUrl] = useState(fallbackUrl);
@@ -34,6 +35,7 @@ export function ImageViewerModal({
     setPrevFallbackUrl(fallbackUrl);
     setZoom(1);
     setHasError(false);
+    setIsLoading(true);
     setTriedFallback(false);
   }
 
@@ -43,8 +45,10 @@ export function ImageViewerModal({
   const resolvedSrc = resolveMediaUrl(activeUrl);
 
   const handleImageError = () => {
+    setIsLoading(false);
     if (fallbackUrl && fallbackUrl !== activeUrl) {
       setTriedFallback(true);
+      setIsLoading(true);
     } else {
       setHasError(true);
     }
@@ -167,15 +171,28 @@ export function ImageViewerModal({
             <div
               className="grid min-w-full justify-items-center [container-type:inline-size]"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={resolvedSrc}
-                alt={altText}
-                referrerPolicy="no-referrer"
-                onError={handleImageError}
-                className="h-auto w-auto max-h-[min(66dvh,45rem)] max-w-[100cqw] justify-self-start rounded-xl border border-stone-200 bg-white shadow-sm"
-                style={{ zoom, marginInline: "auto" }}
-              />
+              <div className="relative grid min-h-[18rem] w-full place-items-center">
+                {isLoading && (
+                  <p role="status" className="absolute inset-0 grid place-items-center gap-2 text-sm text-stone-600">
+                    <span className="flex items-center gap-2">
+                      <span className="size-4 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600" aria-hidden="true" />
+                      Loading original…
+                    </span>
+                  </p>
+                )}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={resolvedSrc}
+                  alt={altText}
+                  referrerPolicy="no-referrer"
+                  loading="eager"
+                  decoding="async"
+                  onLoad={() => setIsLoading(false)}
+                  onError={handleImageError}
+                  className={`h-auto w-auto max-h-[min(66dvh,45rem)] max-w-[100cqw] justify-self-start rounded-xl border border-stone-200 bg-white shadow-sm ${isLoading ? "opacity-0" : "opacity-100"} transition-opacity`}
+                  style={{ zoom, marginInline: "auto" }}
+                />
+              </div>
             </div>
           )}
         </div>

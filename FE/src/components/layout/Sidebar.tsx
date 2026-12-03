@@ -12,7 +12,6 @@ import {
   Newspaper,
   CalendarClock,
   Settings,
-  ListChecks,
   BookMarked,
   Info,
   LogOut,
@@ -26,8 +25,6 @@ import { useAuth } from "@/context/AuthContext";
 export const OPEN_MOBILE_NAV_EVENT = "mediamind:open-mobile-nav";
 
 interface SidebarProps {
-  pendingReviewCount?: number;
-  showingReview?: boolean;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -40,8 +37,6 @@ interface NavItem {
 }
 
 export function Sidebar({
-  pendingReviewCount = 0,
-  showingReview = false,
   isMobileOpen,
   onCloseMobile,
 }: SidebarProps) {
@@ -118,12 +113,6 @@ export function Sidebar({
       { label: "Automations", href: "/automations", icon: CalendarClock },
       { label: "Settings", href: "/settings", icon: Settings },
     ] : []),
-    {
-      label: "Needs Review",
-      href: "/library?verification_status=needs_review",
-      icon: ListChecks,
-      badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
-    },
     { label: "Saved Sources", href: "/sources", icon: ImageIcon },
     { label: "About MediaMind", href: "/about", icon: Info },
   ];
@@ -157,9 +146,8 @@ export function Sidebar({
           </p>
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === "/library" || pathname?.startsWith("/library/")
-              ? item.href === (showingReview ? "/library?verification_status=needs_review" : "/library")
-              : pathname === item.href;
+            const onLibrary = pathname === "/library" || Boolean(pathname?.startsWith("/library/"));
+            const isActive = onLibrary ? item.href === "/library" : pathname === item.href;
 
             return (
               <Link

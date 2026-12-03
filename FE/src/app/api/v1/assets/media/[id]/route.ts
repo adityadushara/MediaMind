@@ -98,7 +98,7 @@ export async function GET(
       headers: {
         "Content-Type": parsed.mimeType,
         "Content-Length": String(parsed.buffer.length),
-        "Cache-Control": "private, no-store",
+        "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -134,7 +134,7 @@ export async function GET(
       "Content-Type": preview ? mimeType : "application/octet-stream",
       ...(preview ? {} : { "Content-Disposition": "attachment" }),
       "Content-Length": String(body.length),
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, max-age=3600",
       "X-Content-Type-Options": "nosniff",
     },
   });

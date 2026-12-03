@@ -24,7 +24,7 @@ const verificationLabels: Record<string, string> = {
   verified: "Verified by you",
   manual_entry: "Manually added",
   auto_accepted: "AI match · not verified by you",
-  needs_review: "Needs your review",
+  needs_review: "Unconfirmed match",
   unverified: "Unverified",
 };
 
@@ -34,20 +34,31 @@ export function LibraryItemPage({ id }: { id: string }) {
   const [item, setItem] = useState<LibraryItemDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
+  const [slow, setSlow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
 
   useEffect(() => {
     let current = true;
+    // Never leave the page on a silent spinner: offer a retry early and give up
+    // on a stalled request instead of waiting forever.
+    const slowTimer = window.setTimeout(() => { if (current) setSlow(true); }, 6000);
+    const failTimer = window.setTimeout(() => { if (current) setState("error"); }, 25000);
     void getLibraryItemDetail(id).then((data) => {
       if (!current) return;
       setItem(data);
+      setSlow(false);
       setState("ready");
     }).catch((error: unknown) => {
       if (!current) return;
+      setSlow(false);
       setState(error instanceof ApiResponseError && error.status === 404 ? "missing" : "error");
     });
-    return () => { current = false; };
+    return () => {
+      current = false;
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(failTimer);
+    };
   }, [id, attempt]);
 
   async function save(status?: ConsumptionStatus) {
@@ -81,7 +92,19 @@ export function LibraryItemPage({ id }: { id: string }) {
         <Header />
         <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:p-8">
           <Link href="/library" className={control}><ArrowLeft aria-hidden="true" className="size-4" /> Back to library</Link>
-          {state === "loading" && <p role="status">Loading saved item…</p>}
+          {state === "loading" && (
+            <div className="flex flex-wrap items-center gap-3" role="status">
+              <span className="flex items-center gap-2 text-sm text-stone-600">
+                <span className="size-4 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600" aria-hidden="true" />
+                Loading saved item…
+              </span>
+              {slow && (
+                <button type="button" className={control} onClick={() => { setSlow(false); setAttempt((value) => value + 1); }}>
+                  Taking too long — retry
+                </button>
+              )}
+            </div>
+          )}
           {state === "missing" && (
             <section className="rounded-xl border border-stone-200 bg-white p-6">
               <h1 className="text-xl font-semibold">Saved item not found</h1>
@@ -129,9 +152,9 @@ export function LibraryItemPage({ id }: { id: string }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
                   <p className="text-sm text-stone-700">{verificationLabels[item.verification_status] || "Verification status unavailable"}</p>
-                  {item.verification_status === "needs_review" && (
+                  {(item.verification_status === "needs_review" || item.verification_status === "auto_accepted") && (
                     <button type="button" className={control} disabled={saving} onClick={() => void save()}>
-                      Confirm as verified
+                      Confirm match
                     </button>
                   )}
                 </div>

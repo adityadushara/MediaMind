@@ -127,7 +127,7 @@ describe("Responsive Sidebar & Header mobile drawer", () => {
   it("opens and closes the mobile navigation drawer from Header menu button", () => {
     render(
       <div>
-        <Sidebar pendingReviewCount={2} />
+        <Sidebar />
         <Header searchQuery="" onSearchChange={vi.fn()} onOpenAskAI={vi.fn()} />
       </div>
     );

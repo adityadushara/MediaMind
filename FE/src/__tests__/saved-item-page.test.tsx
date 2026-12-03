@@ -62,7 +62,7 @@ describe("private saved-item route", () => {
     expect(screen.getByText("fixture-sha")).toBeTruthy();
     expect(screen.getByText(/fixture-model.*Prompt fixture-v2/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Edit metadata" }).getAttribute("href")).toBe("/library?edit=saved-item-id");
-    fireEvent.click(screen.getByRole("button", { name: "Confirm as verified" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm match" }));
     expect(await screen.findByText("Verified by you")).toBeTruthy();
     expect(screen.getByText("fixture-sha")).toBeTruthy();
     expect(verify).toHaveBeenCalledWith("saved-item-id");

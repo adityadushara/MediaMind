@@ -2,13 +2,12 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Loader2, ListChecks, ArrowRight, AlertTriangle, RefreshCw } from "lucide-react";
+import { Loader2, ArrowRight, AlertTriangle, RefreshCw } from "lucide-react";
 import { ProcessingJob } from "@/types";
 import { retryProcessingJob } from "@/lib/api";
 
 interface ProcessingStatusBannerProps {
   jobs: ProcessingJob[];
-  pendingReviewCount?: number;
   /** Called after a retry is queued so the dashboard can refresh in place. */
   onRetried?: () => void | Promise<void>;
 }
@@ -32,7 +31,6 @@ function describeJobError(message?: string | null): string {
 
 export function ProcessingStatusBanner({
   jobs = [],
-  pendingReviewCount = 0,
   onRetried,
 }: ProcessingStatusBannerProps) {
   const safeJobs = Array.isArray(jobs) ? jobs : [];
@@ -45,7 +43,7 @@ export function ProcessingStatusBanner({
   const [isRetrying, setIsRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
 
-  if (activeJobs.length === 0 && pendingReviewCount === 0 && failedJobs.length === 0) {
+  if (activeJobs.length === 0 && failedJobs.length === 0) {
     return null;
   }
 
@@ -129,30 +127,6 @@ export function ProcessingStatusBanner({
         </div>
       )}
 
-      {pendingReviewCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-stone-200 bg-white px-4 py-3">
-          <div className="flex items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#eeecff] text-[#5344dc]">
-              <ListChecks aria-hidden="true" className="size-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold">
-                {pendingReviewCount} AI match{pendingReviewCount > 1 ? "es" : ""} need your review
-              </p>
-              <p className="mt-0.5 text-xs text-stone-600">
-                Check them against the preserved screenshot to confirm or correct.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/library?verification_status=needs_review"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-[#4939bd] hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-[#5344dc]"
-          >
-            <span>Review now</span>
-            <ArrowRight aria-hidden="true" className="size-3.5" />
-          </Link>
-        </div>
-      )}
     </section>
   );
 }
