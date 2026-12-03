@@ -47,20 +47,20 @@ export function MetricsCards({
 
   return (
     <section aria-labelledby="library-overview-title">
-      <h2 id="library-overview-title" className="mb-3 text-lg font-semibold tracking-tight">
+      <h2 id="library-overview-title" className="mb-2 text-sm font-semibold tracking-tight text-stone-700">
         Library at a glance
       </h2>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map(({ title, value, subtitle, icon: Icon, tone }) => (
-          <div key={title} className="min-w-0 rounded-xl border border-stone-200 bg-white p-3.5 sm:p-4">
+          <div key={title} className="min-w-0 rounded-xl border border-stone-200 bg-white px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tone}`}>
-                <Icon aria-hidden="true" className="size-4" />
+              <span className={`grid size-7 shrink-0 place-items-center rounded-md ${tone}`}>
+                <Icon aria-hidden="true" className="size-3.5" />
               </span>
               <dt className="text-sm font-semibold leading-tight">{title}</dt>
             </div>
-            <dd className="mt-3 text-[2rem] leading-none font-semibold tracking-tighter tabular-nums">{value}</dd>
-            <dd className="mt-1.5 text-xs leading-snug text-stone-600">{subtitle}</dd>
+            <dd className="mt-1.5 text-2xl leading-none font-semibold tracking-tight tabular-nums">{value}</dd>
+            <dd className="mt-1 text-[11px] leading-snug text-stone-600">{subtitle}</dd>
           </div>
         ))}
       </dl>

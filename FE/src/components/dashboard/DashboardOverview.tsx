@@ -15,7 +15,7 @@ import {
   getProcessingJobs,
 } from "@/lib/api";
 import { LibraryItem, LibraryStats, ProcessingJob } from "@/types";
-import { BookOpen, Clapperboard, Image as ImageIcon, Plus, ScanLine } from "lucide-react";
+import { Plus } from "lucide-react";
 
 type PanelState<T> = { data?: T; status: "loading" | "ready" | "error" };
 
@@ -28,9 +28,12 @@ function DashboardPanel<T>({ label, state, onRetry, children }: {
   return (
     <>
       {state.status === "loading" && state.data === undefined && (
-        <p role="status" className="rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
-          Loading {label}…
-        </p>
+        <div role="status" aria-label={`Loading ${label}`} className="animate-pulse rounded-xl border border-stone-200 bg-white p-4">
+          <div className="h-3 w-24 rounded bg-stone-200" />
+          <div className="mt-3 h-6 w-2/3 rounded bg-stone-100" />
+          <div className="mt-2 h-3 w-1/3 rounded bg-stone-100" />
+          <span className="sr-only">Loading {label}…</span>
+        </div>
       )}
       {state.status === "error" && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-900">
@@ -126,43 +129,21 @@ export function DashboardOverview() {
           onSearchSubmit={() => router.push(query ? `/library?${new URLSearchParams({ search: query })}` : "/library")}
         />
 
-        <main id="dashboard-overview" tabIndex={-1} className="flex-1 px-4 py-5 sm:p-7 xl:p-9 max-w-[86rem] w-full mx-auto space-y-7 min-w-0">
-          <section className="relative isolate overflow-hidden rounded-2xl border border-[#ded9fa] bg-linear-to-br from-[#f6f4ff] via-[#eeecff] to-[#e4e0ff] px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
-            <div className="relative z-10 max-w-xl lg:max-w-[62%]">
-              <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-[#4939bd]">
-                <span className="size-1.5 rounded-full bg-[#5344dc]" aria-hidden="true" />
-                Personal media workspace
-              </p>
-              <h1 className="mt-3 max-w-[15ch] text-[clamp(2rem,4.2vw,4rem)] leading-[1.01] font-semibold tracking-[-0.055em]">
-                Good finds belong in your library.
-              </h1>
-              <p className="mt-4 max-w-[40ch] text-sm leading-relaxed text-[#55536b] sm:text-base">
-                Turn screenshots of books, films, and videos into a collection you can come back to.
-              </p>
-              <button
-                type="button"
-                onClick={() => setIsUploadOpen(true)}
-                className="mt-6 inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#5344dc] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#4435be] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
-              >
-                <Plus aria-hidden="true" className="size-4" />
-                Add Screenshot
-              </button>
+        <main id="dashboard-overview" tabIndex={-1} className="flex-1 px-4 py-5 sm:p-6 xl:p-8 max-w-[86rem] w-full mx-auto space-y-5 min-w-0">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3.5 sm:px-5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#4939bd]">Personal media workspace</p>
+              <h1 className="mt-1 text-2xl font-semibold tracking-[-0.03em] sm:text-[1.7rem]">Dashboard</h1>
+              <p className="mt-1 text-sm text-stone-600">Everything you saved, at a glance.</p>
             </div>
-            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[43%] overflow-hidden lg:block">
-              <div className="absolute inset-0 bg-[radial-gradient(#a59ae6_1px,transparent_1px)] bg-size-[14px_14px] opacity-35 [mask-image:linear-gradient(to_right,transparent,black_40%)]" />
-              <div className="absolute top-1/2 left-[55%] size-60 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#cfc7f8]" />
-              <div className="absolute top-1/2 left-[55%] size-48 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#cfc7f8]" />
-              <div className="absolute top-1/2 left-[55%] flex h-32 w-36 -translate-x-[75%] -translate-y-[42%] -rotate-16 items-end rounded-xl border border-[#cec6ff] bg-[#dcd6ff] p-3 text-[#6f5bd2] shadow-lg shadow-[#6050b7]/10">
-                <BookOpen className="size-5" />
-              </div>
-              <div className="absolute top-1/2 left-[55%] flex h-32 w-36 -translate-x-[22%] -translate-y-[59%] rotate-16 items-start justify-end rounded-xl border border-[#dcd4ff] bg-[#f7f4ff] p-3 text-[#6f5bd2] shadow-lg shadow-[#6050b7]/10">
-                <Clapperboard className="size-5" />
-              </div>
-              <div className="absolute top-1/2 left-[55%] flex h-28 w-32 -translate-x-1/2 -translate-y-1/2 rotate-[-5deg] items-center justify-center rounded-xl border border-[#6659e5] bg-[#5344dc] text-white shadow-xl shadow-[#6050b7]/25">
-                <ScanLine className="absolute inset-0 m-auto size-16 text-[#a99cff]" strokeWidth={1} />
-                <ImageIcon className="size-8" strokeWidth={1.4} />
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsUploadOpen(true)}
+              className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#5344dc] px-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#4435be] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
+            >
+              <Plus aria-hidden="true" className="size-4" />
+              Add Screenshot
+            </button>
           </section>
 
           <DashboardPanel label="processing status" state={jobs} onRetry={refreshJobs}>

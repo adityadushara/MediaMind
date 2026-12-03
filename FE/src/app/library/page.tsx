@@ -250,7 +250,7 @@ function ProcessingBadge({ item }: { item: LibraryItem }) {
 
 export default function LibraryPage() {
   return (
-    <Suspense fallback={<main role="status" className="p-6 text-sm text-stone-600">Opening your library…</main>}>
+    <Suspense fallback={<main role="status" aria-label="Opening library" className="mm-workspace"><div className="h-8 w-48 animate-pulse rounded bg-stone-200" /><div className="h-64 animate-pulse rounded-2xl bg-stone-100" /></main>}>
       <LibraryRoute />
     </Suspense>
   );
@@ -818,42 +818,40 @@ function LibraryWorkspace({ query }: { query: string }) {
             </div>
           )}
 
-          {/* Header & Primary Actions */}
-          <section className="mm-page-intro" aria-labelledby="library-heading">
-            <div>
-              <span className="mm-eyebrow"><BookOpen size={14} aria-hidden="true" /> Your collection</span>
-              <h1 id="library-heading" className="mm-page-title">
-                My Media Library
-              </h1>
-              <p className="mt-3 max-w-lg text-sm leading-relaxed text-stone-600 sm:text-base">
-                Find what you saved, track what you’re enjoying, and review new matches in one place.
-              </p>
+          {/* Header, actions and format tabs in one compact bar */}
+          <section className="mm-surface px-4 py-3.5 sm:px-5" aria-labelledby="library-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 id="library-heading" className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">
+                  My Media Library
+                </h1>
+                <p className="mt-0.5 text-xs text-stone-600 sm:text-sm">
+                  {total > 0 ? `${total} saved ${total === 1 ? "item" : "items"}` : "Everything you save lives here."}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="mm-secondary min-h-9 px-3 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Manual Entry</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsUploadOpen(true)}
+                  className="mm-primary min-h-9 px-3 text-xs"
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span>Add from Screenshot</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(true)}
-                className="mm-secondary"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Manual Entry</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsUploadOpen(true)}
-                className="mm-primary"
-              >
-                <ImageIcon className="h-4 w-4" />
-                <span>Add from Screenshot</span>
-              </button>
-            </div>
-          </section>
-
-          <section className="mm-surface space-y-3 px-4 py-4 sm:px-5" aria-label="Media categories">
-            <p className="text-xs font-semibold tracking-wide text-stone-600">Browse by format</p>
-            <div role="group" aria-label="Media format" className="flex flex-wrap gap-1.5">
+            <div role="group" aria-label="Media format" className="mt-3 flex flex-wrap gap-1 border-t border-stone-100 pt-2.5">
               {typeTabs.map(({ value, label, icon: Icon }) => (
                 <button
                   key={value}
@@ -864,9 +862,9 @@ function LibraryWorkspace({ query }: { query: string }) {
                     setSelectedType(value);
                     setSelectedSubcategory("all");
                   }}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-semibold text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 aria-pressed:border-amber-200 aria-pressed:bg-amber-100 aria-pressed:text-amber-800 sm:px-3"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-transparent px-2 text-[11px] font-semibold text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 aria-pressed:border-amber-200 aria-pressed:bg-amber-100 aria-pressed:text-amber-800 sm:px-2.5 sm:text-xs"
                 >
-                  <Icon size={15} aria-hidden="true" />
+                  <Icon size={14} aria-hidden="true" />
                   {label}
                 </button>
               ))}
@@ -1063,9 +1061,16 @@ function LibraryWorkspace({ query }: { query: string }) {
 
           {/* Library Content */}
           {isLoading ? (
-            <div role="status" className="mm-empty text-stone-600">
-              <div className="w-8 h-8 border-3 border-amber-600 border-t-transparent rounded-full animate-spin" />
-              <p className="text-sm font-medium">Opening your library...</p>
+            <div role="status" aria-label="Loading library" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div key={index} className="animate-pulse rounded-2xl border border-stone-200 bg-white p-3">
+                  <div className="mb-3 h-6 w-24 rounded bg-stone-100" />
+                  <div className="aspect-[4/3] w-full rounded-xl bg-stone-100" />
+                  <div className="mt-3 h-4 w-3/4 rounded bg-stone-200" />
+                  <div className="mt-2 h-3 w-1/2 rounded bg-stone-100" />
+                </div>
+              ))}
+              <span className="sr-only">Opening your library…</span>
             </div>
           ) : loadFailed ? (
             <div role="alert" className="mm-empty">
