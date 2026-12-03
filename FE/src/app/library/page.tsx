@@ -24,6 +24,7 @@ import {
 } from "@/lib/api";
 import { CustomSelect, SelectOption } from "@/components/ui/CustomSelect";
 import { ImageViewerModal } from "@/components/ui/ImageViewerModal";
+import { coverSrc } from "@/lib/cover";
 import { ConfirmModal, ModalShell } from "@/components/ui/ConfirmModal";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { OriginalDownload } from "@/components/library/OriginalDownload";
@@ -124,10 +125,8 @@ function MediaItemThumbnail({
   // Cards always show the work's own artwork. The uploaded screenshot is
   // evidence, available on the item page, not the card's cover.
   const primaryUrl = isArtwork(item.cover_image_url) ? item.cover_image_url! : "";
-  const fallbackUrl = "";
 
-  const [src, setSrc] = useState<string>(resolveMediaUrl(primaryUrl));
-  const [triedFallback, setTriedFallback] = useState(false);
+  const [src, setSrc] = useState<string>(coverSrc(primaryUrl));
   const [failed, setFailed] = useState(!primaryUrl);
   const [syncedPrimary, setSyncedPrimary] = useState(primaryUrl);
 
@@ -135,22 +134,11 @@ function MediaItemThumbnail({
   // during render is the recommended alternative to a cascading effect.
   if (syncedPrimary !== primaryUrl) {
     setSyncedPrimary(primaryUrl);
-    setSrc(resolveMediaUrl(primaryUrl));
-    setTriedFallback(false);
+    setSrc(coverSrc(primaryUrl));
     setFailed(!primaryUrl);
   }
 
-  const handleError = () => {
-    if (!triedFallback && fallbackUrl) {
-      setTriedFallback(true);
-      setSrc(resolveMediaUrl(fallbackUrl));
-    } else {
-      setFailed(true);
-    }
-  };
-
-  // An item with no preserved screenshot has nothing to inspect; offering
-  // "Zoom Image" there opened an empty viewer.
+  // An item without artwork shows a typed placeholder instead of an empty box.
   const hasImage = !failed && Boolean(src);
   const Surface = hasImage ? "button" : "div";
 
@@ -170,8 +158,8 @@ function MediaItemThumbnail({
             src={src}
             alt={item.title}
             referrerPolicy="no-referrer"
-            onError={handleError}
-            className="w-full h-full object-cover group-hover/listthumb:scale-105 transition-transform duration-300"
+            onError={() => setFailed(true)}
+            className="h-full w-full object-contain group-hover/listthumb:scale-105 transition-transform duration-300"
           />
         ) : (
           <span className="p-2 items-center justify-center text-stone-400">
@@ -186,7 +174,7 @@ function MediaItemThumbnail({
     <Surface
       type={hasImage ? "button" : undefined}
       onClick={hasImage ? onInspect : undefined}
-      className={`relative mb-4 flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-amber-100 bg-linear-to-br from-stone-100 to-amber-100 ${
+      className={`relative mb-4 flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-xl border border-amber-100 bg-linear-to-br from-stone-50 to-amber-50 ${
         hasImage ? "cursor-pointer group/thumb" : ""
       }`}
       title={hasImage ? `View cover: ${item.title}` : undefined}
@@ -197,20 +185,20 @@ function MediaItemThumbnail({
           src={src}
           alt={item.title}
           referrerPolicy="no-referrer"
-          onError={handleError}
-          className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-contain p-1 group-hover/thumb:scale-105 transition-transform duration-300"
         />
       ) : null}
 
       <span
         className={`${
           hasImage ? "hidden" : "flex"
-        } flex-col items-center justify-center gap-1.5 text-stone-400 p-4 text-center`}
+        } flex-col items-center justify-center gap-2 p-4 text-center`}
       >
-        <span className={`p-3 rounded-2xl border ${badge.bg}`}>
-          {badge.icon}
+        <span className="grid size-14 place-items-center rounded-2xl border border-stone-200 bg-white/80 text-base font-semibold tracking-wide text-stone-500 shadow-2xs">
+          {monogram(item.title)}
         </span>
-        <span className="text-[11px] font-semibold text-stone-500">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
           {badge.label}
         </span>
       </span>
@@ -227,6 +215,13 @@ function MediaItemThumbnail({
   );
 }
 
+function monogram(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const letters = words.length === 1 ? words[0].slice(0, 2) : `${words[0][0]}${words[1][0]}`;
+  return letters.toUpperCase();
+}
+
 function isArtwork(url?: string | null): boolean {
   return Boolean(url) && !url!.startsWith("/api/v1/assets/media/");
 }
@@ -236,7 +231,7 @@ function coverViewer(item: LibraryItem) {
   const artwork = isArtwork(item.cover_image_url) ? item.cover_image_url! : "";
   const screenshot = item.screenshot_url ?? "";
   return {
-    url: artwork || screenshot || item.cover_image_url || "",
+    url: coverSrc(artwork) || screenshot || item.cover_image_url || "",
     fallbackUrl: artwork && screenshot && screenshot !== artwork ? screenshot : undefined,
     title: item.title,
     subtitle: artwork ? "Cover artwork saved for this item." : undefined,
