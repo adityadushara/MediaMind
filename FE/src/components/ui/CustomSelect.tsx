@@ -170,7 +170,7 @@ export function CustomSelect({
           role="listbox"
           aria-label={label ?? "Options"}
           id={listId}
-          className={`absolute left-0 z-50 mt-1 max-h-60 w-max min-w-full max-w-[min(20rem,80vw)] overflow-auto rounded-xl border border-stone-200 bg-white p-1 shadow-lg ${menuClassName}`}
+          className={`absolute left-0 z-50 mt-1.5 max-h-64 w-max min-w-full max-w-[min(20rem,80vw)] overflow-auto rounded-xl border border-stone-200 bg-white p-1 shadow-[var(--shadow-lg)] ${menuClassName}`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;
@@ -183,10 +183,10 @@ export function CustomSelect({
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => selectOption(option)}
-                className={`flex min-h-9 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                className={`flex min-h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
                   index === activeIndex
-                    ? "bg-amber-100 text-amber-900"
-                    : isSelected ? "bg-amber-50 text-amber-800" : "text-stone-700"
+                    ? "bg-[var(--primary-soft)] text-[var(--primary-hover)]"
+                    : isSelected ? "font-semibold text-stone-900" : "text-stone-600"
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
@@ -201,7 +201,7 @@ export function CustomSelect({
                   )}
                 </span>
                 {isSelected && (
-                  <Check className="h-3.5 w-3.5 text-amber-600 shrink-0 ml-2" aria-hidden="true" />
+                  <Check className="ml-2 size-3.5 shrink-0 text-[var(--primary)]" aria-hidden="true" />
                 )}
               </div>
             );

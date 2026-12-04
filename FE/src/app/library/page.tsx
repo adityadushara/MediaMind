@@ -25,6 +25,7 @@ import {
 import { CustomSelect, SelectOption } from "@/components/ui/CustomSelect";
 import { ImageViewerModal } from "@/components/ui/ImageViewerModal";
 import { coverSrc } from "@/lib/cover";
+import { useMediaSrc } from "@/lib/useMediaSrc";
 import { ConfirmModal, ModalShell } from "@/components/ui/ConfirmModal";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { OriginalDownload } from "@/components/library/OriginalDownload";
@@ -122,23 +123,22 @@ function MediaItemThumbnail({
   viewMode?: "grid" | "list";
   badge: { icon: React.ReactNode; label: string; bg: string };
 }) {
-  // Cards always show the work's own artwork. The uploaded screenshot is
-  // evidence, available on the item page, not the card's cover.
-  const primaryUrl = isArtwork(item.cover_image_url) ? item.cover_image_url! : "";
+  // Cards show the work's own artwork. When no catalogue has a poster for the
+  // item, the uploaded screenshot stands in so the card is never blank.
+  const artwork = isArtwork(item.cover_image_url) ? item.cover_image_url! : "";
+  const proof = item.screenshot_url ?? "";
+  const primaryUrl = artwork || proof;
 
-  const [src, setSrc] = useState<string>(coverSrc(primaryUrl));
   const [failed, setFailed] = useState(!primaryUrl);
   const [syncedPrimary, setSyncedPrimary] = useState(primaryUrl);
+  const src = useMediaSrc(artwork ? coverSrc(artwork) : proof);
 
-  // Reset derived image state when the item's media changes. Adjusting state
-  // during render is the recommended alternative to a cascading effect.
   if (syncedPrimary !== primaryUrl) {
     setSyncedPrimary(primaryUrl);
-    setSrc(coverSrc(primaryUrl));
     setFailed(!primaryUrl);
   }
 
-  // An item without artwork shows a typed placeholder instead of an empty box.
+  // An item with neither artwork nor a screenshot shows a typed placeholder.
   const hasImage = !failed && Boolean(src);
   const Surface = hasImage ? "button" : "div";
 
@@ -1176,7 +1176,7 @@ function LibraryWorkspace({ query }: { query: string }) {
                 return (
                   <div
                     key={item.id}
-                    className="group flex min-w-0 flex-col overflow-hidden rounded-[1.1rem] border border-stone-200 bg-white p-2.5 shadow-[var(--shadow-xs)] transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-[var(--shadow-md)]"
+                    className="group flex min-w-0 flex-col rounded-[1.1rem] border border-stone-200 bg-white p-2.5 shadow-[var(--shadow-xs)] transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-[var(--shadow-md)]"
                   >
                     <MediaItemThumbnail
                       item={item}
@@ -1204,7 +1204,7 @@ function LibraryWorkspace({ query }: { query: string }) {
                         <ProcessingBadge item={item} />
                       </div>
 
-                      <h4 className="text-[15px] font-semibold leading-snug tracking-[-0.015em] text-stone-900">
+                      <h4 className="min-h-[2.6rem] text-[15px] font-semibold leading-snug tracking-[-0.015em] text-stone-900">
                         <Link
                           href={`/library/${encodeURIComponent(item.id)}`}
                           className="group/title flex w-full items-start justify-between gap-2 rounded-sm text-left hover:text-[var(--primary-hover)]"
