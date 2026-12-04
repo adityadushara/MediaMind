@@ -155,16 +155,18 @@ export function LibraryItemPage({ id }: { id: string }) {
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <label className="sr-only" htmlFor="item-status">Consumption status</label>
-                  <select
-                    id="item-status"
-                    value={item.consumption_status}
-                    disabled={saving}
-                    onChange={(event) => void save(event.target.value as ConsumptionStatus)}
-                    className="mm-field w-[13.5rem] font-semibold"
-                  >
-                    {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
+                  <div className="w-[13.5rem] max-w-full">
+                    <label className="sr-only" htmlFor="item-status">Consumption status</label>
+                    <select
+                      id="item-status"
+                      value={item.consumption_status}
+                      disabled={saving}
+                      onChange={(event) => void save(event.target.value as ConsumptionStatus)}
+                      className="mm-field font-semibold"
+                    >
+                      {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
                   <Link href={`/library?edit=${encodeURIComponent(id)}`} className={control}>Edit metadata</Link>
                   {supportsIntelligence && (item.verification_status === "verified" || item.verification_status === "manual_entry") && (
                     <Link href={`/intelligence?item=${encodeURIComponent(id)}`} className={control}>Summarize saved item</Link>

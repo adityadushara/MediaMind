@@ -62,6 +62,29 @@ FastAPI-only capture endpoints: `POST /api/v1/capture/files` accepts one multipa
     }
     ```
 
+### 2.2a. Account Profile (Next.js runtime)
+- `GET /api/v1/profile`
+  - Returns the signed-in person's profile row, creating it on first visit.
+  - Response `200 OK`:
+    ```json
+    {
+      "id": "uuid",
+      "email": "user@example.com",
+      "display_name": "Aditya",
+      "created_at": "2026-12-04T15:47:54Z"
+    }
+    ```
+  - `401` when unauthenticated. Ownership is enforced by RLS (`auth.uid() = id`).
+- `PATCH /api/v1/profile`
+  - Body: `{ "display_name": "New Name" }` (1–60 characters after trimming).
+  - Returns the same shape as `GET`. Password and email changes stay in Supabase Auth (`supabase.auth.updateUser`) and are not routed through this API.
+
+### 2.2b. Cover Artwork Proxy (Next.js runtime)
+- `GET /api/v1/library/cover?u=<encoded remote url>`
+  - Streams third-party artwork through the app origin: Wikimedia blocks browser hotlinks with 403 in some regions, so cards load covers from here.
+  - Host allowlist: `covers.openlibrary.org`, `books.google.com`, `books.googleusercontent.com`, `upload.wikimedia.org`, `commons.wikimedia.org`. OpenLibrary `-M` covers are upgraded to `-L`.
+  - `502` when the upstream image is unavailable; `404` for non-allowlisted hosts.
+
 ### 2.3. Source Assets & Ingestion
 - `POST /api/v1/assets/upload`
   - Form-data: `files` (one or more image files).
