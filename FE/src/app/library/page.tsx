@@ -1014,7 +1014,7 @@ function LibraryWorkspace({ query }: { query: string }) {
               )}
             </div>
 
-            <div role="group" aria-label="Library view" className="flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-100 p-1">
+            <div role="group" aria-label="Library view" className="ml-auto flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-stone-100 p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
