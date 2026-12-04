@@ -10,10 +10,10 @@ import {
   peekCachedList,
   retryProcessingJob,
   deleteSourceAsset,
-  resolveMediaUrl,
 } from "@/lib/api";
 import { CustomSelect, SelectOption } from "@/components/ui/CustomSelect";
 import { ImageViewerModal } from "@/components/ui/ImageViewerModal";
+import { AuthedImage } from "@/components/ui/AuthedImage";
 import { ConfirmModal, ModalShell } from "@/components/ui/ConfirmModal";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { OriginalDownload } from "@/components/library/OriginalDownload";
@@ -312,45 +312,51 @@ export default function SourcesPage() {
             </div>
           )}
 
-          {/* Header */}
-          <section className="mm-surface px-4 py-3.5 sm:px-5" aria-labelledby="sources-heading">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="mm-surface" aria-labelledby="sources-heading">
+            <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5">
               <div className="min-w-0">
-                <h1 id="sources-heading" className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">Saved Sources</h1>
-                <p className="mt-0.5 text-xs text-stone-600 sm:text-sm">
-                  The originals behind your library entries, always kept as uploaded.
+                <h1 id="sources-heading" className="text-[1.35rem] font-semibold tracking-[-0.025em] sm:text-[1.5rem]">
+                  Saved Sources
+                </h1>
+                <p className="mm-caption mt-0.5">
+                  {totalCount > 0
+                    ? `${totalCount} ${totalCount === 1 ? "original" : "originals"} kept exactly as uploaded`
+                    : "The originals behind your library entries, always kept as uploaded."}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => loadSources()}
                   disabled={isLoading}
-                  className="mm-secondary min-h-9 px-3 text-xs"
+                  className="mm-secondary min-h-9 px-2.5 text-xs"
+                  title="Reload sources"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
-                  <span>Refresh</span>
+                  <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin" : ""}`} />
+                  <span className="hidden sm:inline">Refresh</span>
                 </button>
-                <Link href="/capture" className="mm-primary min-h-9 px-3 text-xs"><Plus size={14} /> Add a source</Link>
+                <Link href="/capture" className="mm-primary min-h-9 px-3 text-xs">
+                  <Plus className="size-3.5" /> Add source
+                </Link>
               </div>
             </div>
           </section>
 
           {/* Filters & Search Toolbar */}
-          <div className="mm-surface flex flex-col items-start justify-between gap-3 p-3 sm:flex-row sm:items-center sm:p-4">
-            <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-stone-600">
-              <SlidersHorizontal size={15} className="shrink-0" aria-hidden="true" />
+          <div className="mm-surface flex flex-col items-start justify-between gap-2 px-3 py-2.5 sm:flex-row sm:items-center">
+            <p className="flex min-w-0 items-center gap-2 text-[12.5px] text-stone-500">
+              <SlidersHorizontal size={14} className="shrink-0 text-stone-400" aria-hidden="true" />
               <span className="wrap-anywhere">
-              {searchQuery.trim()
-                ? `Filtering by name: “${searchQuery.trim()}”`
-                : `${totalCount} ${totalCount === 1 ? "source" : "sources"}`}
+                {searchQuery.trim()
+                  ? `Filtering by name: “${searchQuery.trim()}”`
+                  : `${totalCount} ${totalCount === 1 ? "source" : "sources"}`}
               </span>
             </p>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Status:</span>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex items-center gap-1.5">
+                <span className="sr-only sm:not-sr-only sm:text-[11px] sm:font-semibold sm:uppercase sm:tracking-[0.08em] sm:text-stone-400">Status</span>
                 <CustomSelect
                   value={statusFilter}
                   onChange={(val) => {
@@ -362,8 +368,8 @@ export default function SourcesPage() {
                 />
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Sort:</span>
+              <div className="flex items-center gap-1.5">
+                <span className="sr-only sm:not-sr-only sm:text-[11px] sm:font-semibold sm:uppercase sm:tracking-[0.08em] sm:text-stone-400">Sort</span>
                 <CustomSelect
                   value={sortOrder}
                   onChange={(val) => {
@@ -390,7 +396,7 @@ export default function SourcesPage() {
             </div>
           ) : !assets || assets.length === 0 ? (
             <div className="mm-empty">
-              <span className="grid size-14 place-items-center rounded-2xl bg-amber-100 text-amber-700"><ImageIcon size={24} /></span>
+              <span className="grid size-12 place-items-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]"><ImageIcon size={22} /></span>
               <h2 className="text-xl font-semibold tracking-tight text-stone-900">No sources found</h2>
               {searchQuery || statusFilter !== "all" ? (
                 <button type="button" className="mm-secondary" onClick={() => { setSearchQuery(""); setStatusFilter("all"); setPage(0); }}>Reset filters</button>
@@ -403,17 +409,16 @@ export default function SourcesPage() {
               {assets.map((asset) => (
                 <article
                   key={asset.id}
-                  className="mm-interactive-surface group relative flex min-w-0 flex-col justify-between gap-3 p-3.5"
+                  className="group relative flex min-w-0 flex-col overflow-hidden rounded-[1.1rem] border border-stone-200 bg-white p-2.5 shadow-[var(--shadow-xs)] transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-[var(--shadow-md)]"
                 >
                   <button type="button" aria-label={`Inspect ${asset.item_title || asset.file_name}`} className="block min-w-0 space-y-3 rounded-xl text-left after:absolute after:inset-0 after:rounded-2xl after:content-['']" onClick={() => handleOpenDetail(asset.id)}>
                     {/* Thumbnail preview */}
-                    <div className="relative aspect-video rounded-xl overflow-hidden bg-stone-100 border border-stone-200 flex items-center justify-center">
+                    <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
                       {asset.signed_url && canPreviewSource(asset.mime_type) ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={resolveMediaUrl(asset.signed_url)}
-                          alt={asset.file_name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        <AuthedImage
+                          src={asset.signed_url}
+                          alt=""
+                          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
                         />
                       ) : (
                         <FileText className="h-6 w-6 text-stone-400" aria-hidden="true" />
@@ -429,23 +434,23 @@ export default function SourcesPage() {
                         </span>
                         {getStatusBadge(asset.latest_status)}
                       </div>
-                      <p className="text-sm font-semibold text-stone-900 line-clamp-2 group-hover:text-amber-700 transition-colors">
+                      <p className="line-clamp-2 text-[13.5px] font-semibold leading-snug text-stone-900 transition-colors group-hover:text-[var(--primary-hover)]">
                         {asset.item_title || asset.file_name}
                       </p>
-                      <p className="mt-0.5 truncate text-[10px] text-stone-500">
+                      <p className="mt-0.5 truncate text-[11px] text-stone-500">
                         {asset.item_title ? asset.file_name : "Not linked to an item"}
                       </p>
-                      <p className="text-[10px] text-stone-500 font-mono">
-                        {(asset.file_size_bytes / (1024 * 1024)).toFixed(2)} MB • {new Date(asset.created_at).toLocaleDateString()}
+                      <p className="mt-0.5 text-[10.5px] text-stone-400">
+                        {(asset.file_size_bytes / (1024 * 1024)).toFixed(2)} MB · {new Date(asset.created_at).toLocaleDateString()}
                       </p>
                     </div>
                   </button>
 
-                  <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-[11px]">
-                    <span className="font-mono text-[10px] text-stone-400 truncate">
-                      SHA: {asset.sha256_hash.substring(0, 8)}...
+                  <div className="mt-1 flex items-center justify-between border-t border-stone-100 px-0.5 pt-1.5 text-[11px]">
+                    <span className="truncate font-mono text-[10px] text-stone-300" title={asset.sha256_hash}>
+                      {asset.sha256_hash.substring(0, 8)}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={(e) => promptDeleteAsset(asset.id, asset.file_name, e)}
@@ -455,8 +460,8 @@ export default function SourcesPage() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                      <span aria-hidden="true" className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-amber-700">
-                        Inspect <ArrowRight size={14} aria-hidden="true" />
+                      <span aria-hidden="true" className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-semibold text-[var(--primary)]">
+                        Inspect <ArrowRight size={13} aria-hidden="true" />
                       </span>
                     </div>
                   </div>
@@ -533,7 +538,7 @@ export default function SourcesPage() {
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={resolveMediaUrl(selectedAsset.signed_url)}
+                      src={selectedAsset.signed_url}
                       alt={selectedAsset.file_name}
                       className="w-full h-auto max-h-[420px] object-contain group-hover/zoom:scale-[1.01] transition-transform"
                     />

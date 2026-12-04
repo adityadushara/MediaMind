@@ -847,26 +847,28 @@ function LibraryWorkspace({ query }: { query: string }) {
             </div>
           )}
 
-          {/* Header, actions and format tabs in one compact bar */}
-          <section className="mm-surface px-4 py-3.5 sm:px-5" aria-labelledby="library-heading">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="mm-surface overflow-hidden" aria-labelledby="library-heading">
+            <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5">
               <div className="min-w-0">
-                <h1 id="library-heading" className="text-xl font-semibold tracking-[-0.02em] sm:text-2xl">
+                <h1 id="library-heading" className="text-[1.35rem] font-semibold tracking-[-0.025em] sm:text-[1.5rem]">
                   My Media Library
                 </h1>
-                <p className="mt-0.5 text-xs text-stone-600 sm:text-sm">
-                  {total > 0 ? `${total} saved ${total === 1 ? "item" : "items"}` : "Everything you save lives here."}
+                <p className="mm-caption mt-0.5">
+                  {total > 0
+                    ? `${total} saved ${total === 1 ? "item" : "items"}${pageCount > 1 ? ` · page ${page} of ${pageCount}` : ""}`
+                    : "Everything you save lives here."}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(true)}
-                  className="mm-secondary min-h-9 px-3 text-xs"
+                  className="mm-secondary min-h-9 px-2.5 text-xs sm:px-3"
+                  title="Add an item by hand"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Manual Entry</span>
+                  <Plus className="size-3.5" />
+                  <span className="hidden sm:inline">Manual entry</span>
                 </button>
 
                 <button
@@ -874,13 +876,17 @@ function LibraryWorkspace({ query }: { query: string }) {
                   onClick={() => setIsUploadOpen(true)}
                   className="mm-primary min-h-9 px-3 text-xs"
                 >
-                  <ImageIcon className="h-3.5 w-3.5" />
-                  <span>Add from Screenshot</span>
+                  <ImageIcon className="size-3.5" />
+                  <span>Add screenshot</span>
                 </button>
               </div>
             </div>
 
-            <div role="group" aria-label="Media format" className="mt-3 flex flex-wrap gap-1 border-t border-stone-100 pt-2.5">
+            <div
+              role="group"
+              aria-label="Media format"
+              className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-stone-100 px-3 py-2 sm:px-4"
+            >
               {typeTabs.map(({ value, label, icon: Icon }) => (
                 <button
                   key={value}
@@ -891,7 +897,7 @@ function LibraryWorkspace({ query }: { query: string }) {
                     setSelectedType(value);
                     setSelectedSubcategory("all");
                   }}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-transparent px-2 text-[11px] font-semibold text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 aria-pressed:border-amber-200 aria-pressed:bg-amber-100 aria-pressed:text-amber-800 sm:px-2.5 sm:text-xs"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-transparent px-2.5 py-1.5 text-[12px] font-medium text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 aria-pressed:border-[var(--primary-soft)] aria-pressed:bg-[var(--primary-soft)] aria-pressed:font-semibold aria-pressed:text-[var(--primary-hover)]"
                 >
                   <Icon size={14} aria-hidden="true" />
                   {label}
@@ -902,10 +908,10 @@ function LibraryWorkspace({ query }: { query: string }) {
 
           {/* Secondary filters stay out of the way until asked for. */}
           {filtersOpen && subcategories.length > 0 && (
-            <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-sm space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-500">
-                <Tag className="h-3.5 w-3.5 text-amber-600" />
-                <span>Topic & Subcategory Filter:</span>
+            <div className="mm-surface space-y-2 p-3.5">
+              <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-stone-400">
+                <Tag className="size-3.5 text-[var(--primary)]" />
+                <span>Topic</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -913,10 +919,10 @@ function LibraryWorkspace({ query }: { query: string }) {
                     setPage(1);
                     setSelectedSubcategory("all");
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                     selectedSubcategory === "all"
-                      ? "bg-stone-900 text-white border-stone-900 shadow-sm"
-                      : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-200"
+                      ? "border-stone-900 bg-stone-900 text-white"
+                      : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
                   }`}
                 >
                   All Topics
@@ -930,10 +936,10 @@ function LibraryWorkspace({ query }: { query: string }) {
                         setPage(1);
                         setSelectedSubcategory(subcat);
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         isSubActive
-                          ? "bg-amber-600 text-white border-amber-600 shadow-sm"
-                          : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-200 hover:text-stone-900"
+                          ? "border-[var(--primary)] bg-[var(--primary)] text-white"
+                          : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50 hover:text-stone-900"
                       }`}
                     >
                       {subcat}
@@ -944,12 +950,12 @@ function LibraryWorkspace({ query }: { query: string }) {
             </div>
           )}
 
-          {/* Filter Bar (Status & View Mode) */}
-          <div className="mm-surface flex flex-wrap items-center justify-between gap-3 p-3 text-sm sm:p-4" aria-label="Library filters">
-            <div className="flex items-center gap-3 flex-wrap">
-              <SlidersHorizontal size={16} className="hidden text-stone-500 lg:block" aria-hidden="true" />
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Status:</span>
+          {/* One lean control row: status, sort, filters, view. */}
+          <div className="mm-surface flex flex-wrap items-center justify-between gap-2 px-3 py-2.5" aria-label="Library filters">
+            <div className="flex flex-wrap items-center gap-2">
+              <SlidersHorizontal size={15} className="hidden text-stone-400 sm:block" aria-hidden="true" />
+              <div className="flex items-center gap-1.5">
+                <span className="sr-only sm:not-sr-only sm:text-[11px] sm:font-semibold sm:uppercase sm:tracking-[0.08em] sm:text-stone-400">Status</span>
                 <CustomSelect
                   value={selectedStatus}
                   onChange={(value) => {
@@ -961,8 +967,8 @@ function LibraryWorkspace({ query }: { query: string }) {
                 />
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Sort:</span>
+              <div className="flex items-center gap-1.5">
+                <span className="sr-only sm:not-sr-only sm:text-[11px] sm:font-semibold sm:uppercase sm:tracking-[0.08em] sm:text-stone-400">Sort</span>
                 <CustomSelect
                   value={sortBy}
                   onChange={(value) => {
@@ -980,9 +986,9 @@ function LibraryWorkspace({ query }: { query: string }) {
                   }}
                   title={sortOrder === "asc" ? "Ascending — click for descending" : "Descending — click for ascending"}
                   aria-label={sortOrder === "asc" ? "Sort ascending" : "Sort descending"}
-                  className="p-2 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors cursor-pointer"
+                  className="grid size-8 place-items-center rounded-lg border border-stone-200 bg-white text-stone-500 transition-colors hover:bg-stone-50 hover:text-stone-900"
                 >
-                  <ArrowUpDown className="h-3.5 w-3.5" />
+                  <ArrowUpDown className="size-3.5" />
                 </button>
               </div>
 
@@ -991,10 +997,10 @@ function LibraryWorkspace({ query }: { query: string }) {
                 aria-expanded={filtersOpen}
                 aria-controls="library-more-filters"
                 onClick={() => setFiltersOpen((open) => !open)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 transition-colors hover:border-amber-300 hover:bg-amber-50"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-600 transition-colors hover:border-stone-300 hover:bg-stone-50"
               >
-                <Filter size={14} aria-hidden="true" />
-                {filtersOpen ? "Hide filters" : "More filters"}
+                <Filter size={13} aria-hidden="true" />
+                {filtersOpen ? "Hide filters" : "Filters"}
                 {secondaryFilterCount > 0 && (
                   <span className="grid size-4 place-items-center rounded-full bg-amber-600 text-[10px] font-bold text-white">
                     {secondaryFilterCount}
@@ -1002,7 +1008,7 @@ function LibraryWorkspace({ query }: { query: string }) {
                 )}
               </button>
               {hasActiveFilters && (
-                <button type="button" onClick={clearFilters} className="min-h-9 rounded-md px-2 text-xs font-semibold text-amber-700 hover:bg-amber-50">
+                <button type="button" onClick={clearFilters} className="min-h-8 rounded-md px-2 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary-soft)]">
                   Reset
                 </button>
               )}
@@ -1060,32 +1066,42 @@ function LibraryWorkspace({ query }: { query: string }) {
           )}
 
           {total > 0 && (
-            <nav aria-label="Library pagination" className="mm-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <p aria-live="polite" className="text-sm text-stone-700">
-                {isLoading ? `Loading page ${page}…` : `Showing ${offset + 1}–${offset + items.length} of ${total}`}
-              </p>
-              {pageCount > 1 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className="mm-secondary disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={isLoading || page <= 1}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    Previous
-                  </button>
-                  <span className="px-1 text-sm text-stone-700">Page {page} of {pageCount}</span>
-                  <button
-                    type="button"
-                    className="mm-secondary disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={isLoading || page >= pageCount}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    Next
-                  </button>
-                </div>
+            <>
+              {/* The range stays in the DOM for screen readers on single-page
+                  libraries; the visible bar appears only when there is more
+                  than one page to move between. */}
+              {pageCount === 1 && (
+                <p aria-live="polite" className="sr-only">
+                  {isLoading ? `Loading page ${page}…` : `Showing ${offset + 1}–${offset + items.length} of ${total}`}
+                </p>
               )}
-            </nav>
+              {pageCount > 1 && (
+                <nav aria-label="Library pagination" className="mm-surface flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                  <p aria-live="polite" className="text-[12.5px] text-stone-500">
+                    {isLoading ? `Loading page ${page}…` : `Showing ${offset + 1}–${offset + items.length} of ${total}`}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="mm-secondary min-h-8 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={isLoading || page <= 1}
+                      onClick={() => setPage(page - 1)}
+                    >
+                      Previous
+                    </button>
+                    <span className="px-1 text-[12.5px] text-stone-500">Page {page} of {pageCount}</span>
+                    <button
+                      type="button"
+                      className="mm-secondary min-h-8 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={isLoading || page >= pageCount}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </nav>
+              )}
+            </>
           )}
 
           {/* Library Content */}
@@ -1160,119 +1176,106 @@ function LibraryWorkspace({ query }: { query: string }) {
                 return (
                   <div
                     key={item.id}
-                    className="mm-interactive-surface group flex min-w-0 flex-col justify-between gap-4 p-4 lg:p-5"
+                    className="group flex min-w-0 flex-col overflow-hidden rounded-[1.1rem] border border-stone-200 bg-white p-2.5 shadow-[var(--shadow-xs)] transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-[var(--shadow-md)]"
                   >
-                    <div>
-                      {/* Top Badges */}
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${badge.bg}`}>
-                            {badge.icon}
-                            <span>{badge.label}</span>
-                          </span>
-                          {item.subcategory && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200">
-                              {item.subcategory}
-                            </span>
-                          )}
-                          {item.verification_status === "needs_review" && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                              Unconfirmed
-                            </span>
-                          )}
-                          <ProcessingBadge item={item} />
-                        </div>
+                    <MediaItemThumbnail
+                      item={item}
+                      onInspect={() => setViewerImage(coverViewer(item))}
+                      viewMode="grid"
+                      badge={badge}
+                    />
 
+                    <div className="flex min-w-0 flex-1 flex-col px-1 pb-1">
+                      <div className="mb-1.5 mt-2 flex items-center gap-1.5">
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${badge.bg}`}>
+                          {badge.icon}
+                          <span>{badge.label}</span>
+                        </span>
+                        {item.subcategory && (
+                          <span className="truncate rounded-full border border-stone-200 px-2 py-0.5 text-[10.5px] font-medium text-stone-500">
+                            {item.subcategory}
+                          </span>
+                        )}
+                        {item.verification_status === "needs_review" && (
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                            Unconfirmed
+                          </span>
+                        )}
+                        <ProcessingBadge item={item} />
+                      </div>
+
+                      <h4 className="text-[15px] font-semibold leading-snug tracking-[-0.015em] text-stone-900">
+                        <Link
+                          href={`/library/${encodeURIComponent(item.id)}`}
+                          className="group/title flex w-full items-start justify-between gap-2 rounded-sm text-left hover:text-[var(--primary-hover)]"
+                        >
+                          <span className="line-clamp-2">{item.title}</span>
+                          <ArrowRight className="mt-1 size-3.5 shrink-0 text-stone-300 transition-transform group-hover/title:translate-x-0.5 group-hover/title:text-[var(--primary)]" aria-hidden="true" />
+                        </Link>
+                      </h4>
+                      <p className="mt-1 line-clamp-1 text-[12px] text-stone-500">
+                        {item.creator || "Unknown creator"}
+                        {item.release_year ? ` · ${item.release_year}` : ""}
+                      </p>
+
+                      <div className="mt-2.5">
                         <CustomSelect
                           value={item.consumption_status}
-                          onChange={(val) =>
-                            handleStatusChange(item.id, val as ConsumptionStatus)
-                          }
+                          onChange={(val) => handleStatusChange(item.id, val as ConsumptionStatus)}
                           options={CARD_STATUS_OPTIONS}
                           size="xs"
                         />
                       </div>
 
-                      {/* Real Cover Photo / Focused Thumbnail with Fail-Safe Screenshot Fallback */}
-                      <MediaItemThumbnail
-                        item={item}
-                        onInspect={() => setViewerImage(coverViewer(item))}
-                        viewMode="grid"
-                        badge={badge}
-                      />
-
-                      {/* Title & Creator */}
-                      <h4 className="text-lg font-semibold leading-snug tracking-tight text-stone-900">
-                        <Link href={`/library/${encodeURIComponent(item.id)}`} className="group/title flex w-full items-start justify-between gap-2 rounded-sm text-left hover:text-amber-700">
-                          <span className="line-clamp-2">{item.title}</span>
-                          <ArrowRight className="mt-1 size-4 shrink-0 text-stone-400 transition-transform group-hover/title:translate-x-0.5 group-hover/title:text-amber-700" aria-hidden="true" />
-                        </Link>
-                      </h4>
-                      <p className="text-xs font-semibold text-stone-600 line-clamp-1 mt-1">
-                        {item.creator || "Unknown author/creator"}
-                        {item.release_year ? ` (${item.release_year})` : ""}
-                      </p>
-
                       {item.overview && (
-                        <p className="text-xs text-stone-500 line-clamp-2 mt-2 leading-relaxed">
+                        <p className="mt-2 line-clamp-2 text-[12px] leading-relaxed text-stone-500">
                           {item.overview}
                         </p>
                       )}
                     </div>
 
-                    {/* Direct Link Button */}
-                    <div className="space-y-3 pt-2 border-t border-stone-100">
-                      {item.direct_url ? (
-                        <a
-                          href={item.direct_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-all shadow-sm group/btn"
-                        >
-                          <span>{linkInfo.label}</span>
-                          <ExternalLink className="h-3.5 w-3.5 group-hover/btn:translate-x-0.5 group-hover/btn:-translate-y-0.5 transition-transform" />
-                        </a>
-                      ) : (
-                        <div className="text-[11px] text-stone-400 italic text-center py-1">
-                          No direct link available
-                        </div>
-                      )}
-
-                      {/* Footer: Rating & Actions */}
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((starVal) => {
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-stone-100 px-1 pt-2">
+                      <div className="flex items-center gap-0.5" aria-label={`Rating: ${item.user_rating ?? 0} of 10`}>
+                        {[1, 2, 3, 4, 5].map((starVal) => {
                             const currentStars = item.user_rating ? Math.round(item.user_rating / 2) : 0;
                             const isFilled = starVal <= currentStars;
                             return (
                               <button
                                 key={starVal}
                                 onClick={() => handleRatingChange(item.id, starVal * 2)}
-                                className="p-0.5 hover:scale-110 transition-transform cursor-pointer"
+                                className="p-0.5 transition-transform hover:scale-110"
                                 title={`Rate ${starVal * 2}/10`}
                               >
-                                <Star
-                                  className={`h-3.5 w-3.5 ${
-                                    isFilled
-                                      ? "text-amber-500 fill-amber-500"
-                                      : "text-stone-300 hover:text-amber-400"
-                                  }`}
-                                />
+                                <Star className={`size-3.5 ${isFilled ? "fill-amber-400 text-amber-400" : "text-stone-300 hover:text-amber-400"}`} />
                               </button>
                             );
                           })}
-                        </div>
+                      </div>
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(item)}
-                            title="Edit details"
-                            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer"
+                      <div className="flex items-center gap-0.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
+                        {item.direct_url && (
+                          <a
+                            href={item.direct_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={linkInfo.label}
+                            aria-label={`${linkInfo.label} for ${item.title} (opens in a new tab)`}
+                            className="grid size-7 place-items-center rounded-md text-stone-400 transition-colors hover:bg-stone-100 hover:text-[var(--primary)]"
                           >
-                            <Edit3 className="h-4 w-4" />
-                          </button>
-                          {(item.screenshot_url || item.cover_image_url) && <button
+                            <ExternalLink className="size-3.5" />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(item)}
+                          title="Edit details"
+                          aria-label={`Edit ${item.title}`}
+                          className="grid size-7 place-items-center rounded-md text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-800"
+                        >
+                          <Edit3 className="size-3.5" />
+                        </button>
+                        {(item.screenshot_url || item.cover_image_url) && (
+                          <button
                             type="button"
                             onClick={() =>
                               setViewerImage({
@@ -1286,20 +1289,22 @@ function LibraryWorkspace({ query }: { query: string }) {
                                 title: item.title,
                               })
                             }
-                            title="Inspect screenshot"
-                            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer"
+                            title="Inspect original screenshot"
+                            aria-label={`Inspect the original screenshot for ${item.title}`}
+                            className="grid size-7 place-items-center rounded-md text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-800"
                           >
-                            <ImageIcon className="h-4 w-4" />
-                          </button>}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteItem(item.id)}
-                            title="Remove from library"
-                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" />
+                            <ImageIcon className="size-3.5" />
                           </button>
-                        </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteItem(item.id)}
+                          title="Remove from library"
+                          aria-label={`Remove ${item.title} from your library`}
+                          className="grid size-7 place-items-center rounded-md text-stone-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>

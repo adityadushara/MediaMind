@@ -16,6 +16,7 @@ import {
   Info,
   LogOut,
   LogIn,
+  UserRound,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -103,7 +104,7 @@ export function Sidebar({
     };
   }, [mobileOpen, closeMobile]);
 
-  const navItems: NavItem[] = [
+  const primaryNav: NavItem[] = [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { label: "My Library", href: "/library", icon: Library },
     { label: "Capture", href: "/capture", icon: ScanLine },
@@ -113,135 +114,178 @@ export function Sidebar({
       { label: "Automations", href: "/automations", icon: CalendarClock },
       { label: "Settings", href: "/settings", icon: Settings },
     ] : []),
-    { label: "Saved Sources", href: "/sources", icon: ImageIcon },
-    { label: "About MediaMind", href: "/about", icon: Info },
   ];
+
+  const evidenceNav: NavItem[] = [
+    { label: "Saved Sources", href: "/sources", icon: ImageIcon },
+  ];
+
+  const isItemActive = (href: string) => {
+    if (href === "/library") return pathname === "/library" || Boolean(pathname?.startsWith("/library/"));
+    return pathname === href;
+  };
+
+  const renderLink = (item: NavItem, isDrawer: boolean) => {
+    const Icon = item.icon;
+    const isActive = isItemActive(item.href);
+
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={isDrawer ? closeMobile : undefined}
+        aria-current={isActive ? "page" : undefined}
+        className={cn(
+          "group relative flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13.5px] transition-colors",
+          isActive
+            ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary-hover)]"
+            : "font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+        )}
+      >
+        <span className="flex items-center gap-2.5">
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              "size-[17px] shrink-0 transition-colors",
+              isActive ? "text-[var(--primary)]" : "text-stone-400 group-hover:text-stone-600"
+            )}
+          />
+          <span>{item.label}</span>
+        </span>
+        {item.badge !== undefined && (
+          <span className="rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-hover)]">
+            {item.badge}
+            <span className="sr-only"> pending review</span>
+          </span>
+        )}
+      </Link>
+    );
+  };
+
+  const displayName = user?.user_metadata?.display_name || user?.email?.split("@")[0] || "User";
 
   const renderSidebarContent = (isDrawer: boolean) => (
     <>
-      <div>
-        <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#5344dc] text-white">
-              <BookMarked aria-hidden="true" className="size-[19px]" />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex h-[3.75rem] items-center justify-between gap-3 px-4">
+          <Link
+            href={user ? "/dashboard" : "/"}
+            onClick={isDrawer ? closeMobile : undefined}
+            className="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-[0.6rem] bg-[var(--primary)] text-white shadow-[0_1px_2px_rgba(20,23,42,0.25)]">
+              <BookMarked aria-hidden="true" className="size-4" />
             </span>
-            <span className="truncate text-lg font-semibold tracking-tight text-[#181b31]">MediaMind</span>
-          </div>
+            <span className="truncate text-[15px] font-semibold tracking-[-0.02em] text-stone-900">
+              MediaMind
+            </span>
+          </Link>
           {isDrawer && (
             <button
               type="button"
               ref={dismissRef}
               onClick={closeMobile}
               aria-label="Close navigation menu"
-              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg text-stone-600 transition-colors hover:bg-stone-100 hover:text-[#181b31] focus-visible:outline-2 focus-visible:outline-[#5344dc]"
+              className="mm-icon-button"
             >
-              <X aria-hidden="true" className="size-5" />
+              <X aria-hidden="true" className="size-[18px]" />
             </button>
           )}
         </div>
 
-        <nav aria-label="Workspace" className="space-y-1 px-3 pt-7">
-          <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-stone-500">
-            Workspace
-          </p>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const onLibrary = pathname === "/library" || Boolean(pathname?.startsWith("/library/"));
-            const isActive = onLibrary ? item.href === "/library" : pathname === item.href;
+        <nav aria-label="Workspace" className="mt-6 flex flex-col gap-6 px-2.5">
+          <div className="flex flex-col gap-0.5">
+            <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.13em] text-stone-400">
+              Workspace
+            </p>
+            {primaryNav.map((item) => renderLink(item, isDrawer))}
+          </div>
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={isDrawer ? closeMobile : undefined}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  "flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#5344dc]",
-                  item.href === "/about" && "mt-4 border-t border-stone-200 pt-3",
-                  isActive
-                    ? "bg-[#eeecff] font-semibold text-[#4939bd]"
-                    : "text-stone-600 hover:bg-stone-100 hover:text-[#181b31]"
-                )}
-              >
-                <span className="flex items-center gap-3">
-                  <Icon aria-hidden="true" className={cn("size-[17px] shrink-0", isActive ? "text-[#5344dc]" : "text-stone-500")} />
-                  <span>{item.label}</span>
-                </span>
-                {item.badge !== undefined && (
-                  <span className="rounded-md bg-[#eeecff] px-1.5 py-0.5 text-xs font-semibold tabular-nums text-[#4939bd]">
-                    {item.badge}
-                    <span className="sr-only"> pending review</span>
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+          <div className="flex flex-col gap-0.5">
+            <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.13em] text-stone-400">
+              Evidence
+            </p>
+            {evidenceNav.map((item) => renderLink(item, isDrawer))}
+          </div>
         </nav>
       </div>
 
-      <div className="border-t border-stone-200 p-3.5 sm:p-4">
-        {user ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#eeecff] text-xs font-bold text-[#4939bd]">
-                {(user.user_metadata?.display_name || user.email || "MM").slice(0, 2).toUpperCase()}
-              </div>
-              <div className="flex-1 overflow-hidden min-w-0">
-                <p className="text-xs font-semibold text-stone-900 truncate">
-                  {user.user_metadata?.display_name || user.email?.split("@")[0] || "User"}
-                </p>
-                <p className="truncate text-[11px] text-stone-500">{user.email}</p>
-              </div>
+      <div className="mt-6 px-2.5 pb-3">
+        <Link
+          href="/about"
+          onClick={isDrawer ? closeMobile : undefined}
+          className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-stone-500 transition-colors hover:bg-stone-100 hover:text-stone-800"
+        >
+          <Info aria-hidden="true" className="size-4 text-stone-400" />
+          <span>About MediaMind</span>
+        </Link>
+
+        <div className="mt-2 border-t border-stone-200 pt-3">
+          {user ? (
+            <div className="flex items-center gap-2">
+              <Link
+                href="/profile"
+                onClick={isDrawer ? closeMobile : undefined}
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-stone-100"
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--primary-soft)] text-[11px] font-bold text-[var(--primary-hover)]"
+                >
+                  {displayName.slice(0, 2).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12.5px] font-semibold text-stone-800">
+                    {displayName}
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-500">{user.email}</span>
+                </span>
+                <UserRound aria-hidden="true" className="size-3.5 shrink-0 text-stone-400" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => void signOut().then(() => router.replace("/"))}
+                title="Sign out"
+                aria-label="Sign out"
+                className="mm-icon-button hover:!text-rose-600"
+              >
+                <LogOut aria-hidden="true" className="size-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void signOut().then(() => router.replace("/"))}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-stone-500 transition-colors hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-[#5344dc]"
-            >
-              <LogOut aria-hidden="true" className="size-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-stone-100 text-xs font-bold text-stone-600">
-                MM
+          ) : (
+            <div className="flex items-center justify-between gap-2 px-1.5">
+              <div className="min-w-0">
+                <p className="truncate text-[12.5px] font-semibold text-stone-800">Personal mode</p>
+                <p className="truncate text-[11px] text-stone-500">Sign in to sync</p>
               </div>
-              <div className="flex-1 overflow-hidden min-w-0">
-                <p className="text-xs font-semibold text-stone-900 truncate">Personal Mode</p>
-                <p className="text-[10px] text-stone-500 truncate">Sign in to sync</p>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isDrawer) closeMobile();
+                  openAuthModal("signin");
+                }}
+                className="mm-secondary min-h-9 px-2.5 text-xs"
+              >
+                <LogIn aria-hidden="true" className="size-3.5" />
+                Sign in
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (isDrawer) closeMobile();
-                openAuthModal("signin");
-              }}
-              title="Sign In"
-              aria-label="Sign In"
-              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg bg-[#f5f3ff] text-[#4939bd] transition-colors hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-[#5344dc]"
-            >
-              <LogIn aria-hidden="true" className="size-4" />
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </>
   );
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-dvh w-[14.5rem] shrink-0 flex-col justify-between overflow-y-auto border-r border-stone-200 bg-white text-[#181b31] md:flex xl:w-[15.5rem]">
+      <aside className="sticky top-0 hidden h-dvh w-[14.5rem] shrink-0 flex-col overflow-y-auto border-r border-stone-200 bg-white md:flex xl:w-[15.5rem]">
         {renderSidebarContent(false)}
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="fixed inset-0 z-50 flex md:hidden">
           <div
-            className="fixed inset-0 bg-[#181b31]/45 backdrop-blur-xs"
+            className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs"
             onClick={closeMobile}
             aria-hidden="true"
           />
@@ -250,7 +294,7 @@ export function Sidebar({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col justify-between overflow-y-auto border-r border-stone-200 bg-white text-[#181b31] shadow-xl"
+            className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-stone-200 bg-white shadow-xl"
           >
             {renderSidebarContent(true)}
           </aside>

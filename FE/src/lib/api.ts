@@ -10,6 +10,7 @@ import {
   SourceAssetListResponse,
   SourceAssetDetail,
   UserProfile,
+  AccountProfile,
   ReviewCounts,
   CandidateListResponse,
   IdentificationCandidate,
@@ -44,6 +45,25 @@ export function setCachedAccessToken(token: string | null, userId: string | null
     inflightGets.clear();
   }
   cachedAccessToken = token;
+}
+
+/**
+ * Media URLs carry the access token because <img> cannot send headers. The
+ * token is cached after sign-in, but an image can render before that happens;
+ * awaiting this before building the URL avoids a 401 that never retries.
+ */
+export async function ensureAccessToken(): Promise<string | null> {
+  if (cachedAccessToken) return cachedAccessToken;
+  if (typeof window === "undefined") return null;
+  try {
+    const { supabase, isSupabaseConfigured } = await import("@/lib/supabase/client");
+    if (!isSupabaseConfigured) return null;
+    const { data } = await supabase.auth.getSession();
+    cachedAccessToken = data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+  return cachedAccessToken;
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -297,6 +317,17 @@ export async function checkBackendHealth(): Promise<HealthStatus> {
 
 export async function getUserProfile(): Promise<UserProfile> {
   return fetchJson<UserProfile>("/api/v1/auth/me");
+}
+
+export async function getAccountProfile(): Promise<AccountProfile> {
+  return fetchJson<AccountProfile>("/api/v1/profile");
+}
+
+export async function updateAccountProfile(displayName: string): Promise<AccountProfile> {
+  return fetchJson<AccountProfile>("/api/v1/profile", {
+    method: "PATCH",
+    body: JSON.stringify({ display_name: displayName }),
+  });
 }
 
 export async function getLibraryItems(params?: {

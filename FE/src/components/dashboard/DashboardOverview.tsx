@@ -114,7 +114,7 @@ export function DashboardOverview() {
   const normalizedQuery = query.toLowerCase();
 
   return (
-    <div className="min-h-screen bg-[#f6f7fb] text-[#181b31] flex">
+    <div className="flex min-h-screen bg-[var(--background)] text-stone-900">
       <a href="#dashboard-overview" className="sr-only focus:not-sr-only focus:fixed focus:z-40 focus:m-3 focus:rounded-md focus:bg-white focus:p-3 focus:outline-2 focus:outline-[#5344dc]">
         Skip to dashboard content
       </a>
@@ -129,20 +129,22 @@ export function DashboardOverview() {
           onSearchSubmit={() => router.push(query ? `/library?${new URLSearchParams({ search: query })}` : "/library")}
         />
 
-        <main id="dashboard-overview" tabIndex={-1} className="flex-1 px-4 py-5 sm:p-6 xl:p-8 max-w-[86rem] w-full mx-auto space-y-5 min-w-0">
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3.5 sm:px-5">
+        <main id="dashboard-overview" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[86rem] flex-1 space-y-6 px-4 py-5 sm:p-6 xl:p-8">
+          <section className="mm-page-intro">
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#4939bd]">Personal media workspace</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-[-0.03em] sm:text-[1.7rem]">Dashboard</h1>
-              <p className="mt-1 text-sm text-stone-600">Everything you saved, at a glance.</p>
+              <p className="mm-eyebrow">Personal workspace</p>
+              <h1 className="mm-page-title">Dashboard</h1>
+              <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-stone-600">
+                Everything you saved, at a glance — and one tap back to any of it.
+              </p>
             </div>
             <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#5344dc] px-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#4435be] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
+              className="mm-primary self-start px-4 sm:self-auto"
             >
               <Plus aria-hidden="true" className="size-4" />
-              Add Screenshot
+              Add screenshot
             </button>
           </section>
 

@@ -199,6 +199,13 @@ export interface UserProfile {
   display_name: string;
 }
 
+export interface AccountProfile {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+  created_at: string | null;
+}
+
 export interface BoundingBox {
   x_min: number;
   y_min: number;
