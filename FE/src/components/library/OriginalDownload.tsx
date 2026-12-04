@@ -16,7 +16,7 @@ export function OriginalDownload({ id, filename }: { id: string; filename: strin
         } catch {
           setState("error");
         }
-      }} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stone-200 px-3 text-sm font-semibold text-[#4939bd] hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-[#5344dc] disabled:opacity-60">
+      }} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-stone-200 px-3 text-sm font-semibold text-[var(--primary-hover)] hover:bg-[var(--primary-soft)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:opacity-60">
         <ArrowDownToLine aria-hidden="true" className="size-4" /> {state === "pending" ? "Downloading…" : "Download original"}
       </button>
       {state === "error" && <p role="alert" className="text-sm text-rose-700">Couldn’t download this original. Try again.</p>}

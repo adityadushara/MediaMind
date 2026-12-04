@@ -47,7 +47,7 @@ export function IntelligenceSelection({ selected, limit, onChange }: {
         <ul aria-label="Selected items" className="flex flex-wrap gap-2">
           {selected.map((item) => (
             <li key={item.id}>
-              <button type="button" onClick={() => onChange(selected.filter(({ id }) => id !== item.id))} className="rounded-lg bg-[#eeecff] px-3 py-2 text-sm font-medium text-[#4939bd]" aria-label={`Remove ${item.title}`}>
+              <button type="button" onClick={() => onChange(selected.filter(({ id }) => id !== item.id))} className="rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-sm font-medium text-[var(--primary-hover)]" aria-label={`Remove ${item.title}`}>
                 {item.title} ×
               </button>
             </li>
@@ -75,7 +75,7 @@ export function IntelligenceSelection({ selected, limit, onChange }: {
                     onClick={() => onChange(alreadySelected
                       ? selected.filter(({ id }) => id !== item.id)
                       : limit === 1 ? [item] : [...selected, item])}
-                    className="block w-full px-3 py-2 text-left text-sm hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#5344dc] aria-pressed:bg-[#eeecff] disabled:opacity-50"
+                    className="block w-full px-3 py-2 text-left text-sm hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--primary)] aria-pressed:bg-[var(--primary-soft)] disabled:opacity-50"
                   >
                     <span className="font-medium">{item.title}</span>
                     <span className="ml-2 text-xs text-stone-600">{item.creator || item.content_type.replaceAll("_", " ")}</span>

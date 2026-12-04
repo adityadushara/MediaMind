@@ -165,7 +165,7 @@ export function AskLibraryModal({ isOpen, onClose }: AskLibraryModalProps) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="e.g. 'What was that podcast on habit building I saved?'"
-              className="w-full rounded-xl border border-stone-200 bg-stone-50 py-3 pl-3.5 pr-16 text-base text-stone-900 placeholder-stone-500 focus:border-amber-600 focus:bg-white focus:outline-none focus:shadow-[0_0_0_3px_rgba(217,119,6,0.15)] sm:pl-4 sm:text-sm"
+              className="w-full rounded-xl border border-stone-200 bg-stone-50 py-3 pl-3.5 pr-16 text-base text-stone-900 placeholder-stone-500 focus:border-amber-600 focus:bg-white focus:outline-none focus:shadow-[0_0_0_3px_rgba(83,68,220,0.14)] sm:pl-4 sm:text-sm"
               data-initial-focus
             />
             <button

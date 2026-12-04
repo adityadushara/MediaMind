@@ -115,7 +115,7 @@ export function DashboardOverview() {
 
   return (
     <div className="flex min-h-screen bg-[var(--background)] text-stone-900">
-      <a href="#dashboard-overview" className="sr-only focus:not-sr-only focus:fixed focus:z-40 focus:m-3 focus:rounded-md focus:bg-white focus:p-3 focus:outline-2 focus:outline-[#5344dc]">
+      <a href="#dashboard-overview" className="sr-only focus:not-sr-only focus:fixed focus:z-40 focus:m-3 focus:rounded-md focus:bg-white focus:p-3 focus:outline-2 focus:outline-[var(--primary)]">
         Skip to dashboard content
       </a>
       <Sidebar />

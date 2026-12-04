@@ -51,14 +51,14 @@ export function AutomationsWorkspace() {
   }
 
   return (
-    <div className="flex min-h-dvh bg-[#f6f7fb] text-[#181b31]">
+    <div className="flex min-h-dvh bg-[var(--background)] text-[#14172a]">
       <Sidebar />
       <div className="min-w-0 flex-1">
         <Header />
         <main className="mm-workspace max-w-4xl">
           <div>
             <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-              <CalendarClock aria-hidden="true" className="size-6 text-[#5344dc]" /> Automations
+              <CalendarClock aria-hidden="true" className="size-6 text-[var(--primary)]" /> Automations
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-stone-600">
               Run briefings and topic alerts on a schedule in your own timezone. Every run is recorded with its outcome.

@@ -19,10 +19,10 @@ export default function NotFound() {
         <ul className="divide-y divide-[#e2e2ef]">
           {destinations.map(({ href, title, subtitle, icon: Icon }) => (
             <li key={href}>
-              <Link href={href} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-[#f6f7fb]">
-                <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[#eeecff] text-[#5344dc]"><Icon className="size-4" aria-hidden="true" /></span>
+              <Link href={href} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-[var(--background)]">
+                <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--primary-soft)] text-[var(--primary)]"><Icon className="size-4" aria-hidden="true" /></span>
                 <span className="flex-1"><span className="block text-sm font-semibold">{title}</span><span className="block text-xs text-[#575970]">{subtitle}</span></span>
-                <ArrowUpRight className="size-4 shrink-0 text-[#5344dc]" aria-hidden="true" />
+                <ArrowUpRight className="size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" />
               </Link>
             </li>
           ))}

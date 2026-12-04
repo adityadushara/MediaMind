@@ -60,7 +60,7 @@ export function AutomationRuleRow({
       {error && <p role="alert" className="mb-2 rounded-lg bg-rose-50 p-2.5 text-sm text-rose-800">{error}</p>}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-56 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#4939bd]">{KIND_LABELS[rule.kind]}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--primary-hover)]">{KIND_LABELS[rule.kind]}</p>
           <h3 className="wrap-anywhere font-semibold leading-snug">{scheduleLabel}</h3>
           <p className="wrap-anywhere text-xs text-stone-600">{formatFilterSummary(rule.params)}</p>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-600">

@@ -24,7 +24,7 @@ function OriginalPreview({ source, eager, onInspect }: { source: LinkedSourceAss
     return <p className="flex items-center gap-2 rounded-lg bg-stone-100 p-3 text-sm text-stone-600"><ImageOff aria-hidden="true" className="size-4" /> Preview unavailable. The saved record is still linked.</p>;
   }
   return (
-    <button type="button" onClick={onInspect} className="group relative block w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]" aria-label={`Inspect original ${source.file_name}`}>
+    <button type="button" onClick={onInspect} className="group relative block w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]" aria-label={`Inspect original ${source.file_name}`}>
       <Image unoptimized src={url} width={source.image_width || 1280} height={source.image_height || 720} alt={source.file_name} loading={eager ? "eager" : "lazy"} referrerPolicy="no-referrer" onError={() => setFailed(true)} className="mx-auto h-auto max-h-64 w-full object-contain" />
       <span className="absolute right-2 bottom-2 grid size-9 place-items-center rounded-lg border border-stone-200 bg-white text-stone-800 shadow-sm"><ZoomIn aria-hidden="true" className="size-4" /></span>
     </button>
@@ -43,7 +43,7 @@ export function ItemEvidence({ item }: { item: LibraryItemDetail }) {
       <section aria-labelledby="item-evidence-heading" className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="item-evidence-heading" className="font-semibold">{hasOtherOriginals ? "Original sources" : "Original screenshots"}</h2>
-          <Link href={`/library?inspect=${encodeURIComponent(item.id)}`} className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold text-[#4939bd] hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-[#5344dc]">{hasOtherOriginals ? "Manage linked sources" : "Manage linked screenshots"}</Link>
+          <Link href={`/library?inspect=${encodeURIComponent(item.id)}`} className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold text-[var(--primary-hover)] hover:bg-[var(--primary-soft)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]">{hasOtherOriginals ? "Manage linked sources" : "Manage linked screenshots"}</Link>
         </div>
         {sources.length === 0 ? (
           <p className="rounded-lg bg-stone-50 p-3 text-sm text-stone-600">No original screenshots are linked to this item.</p>

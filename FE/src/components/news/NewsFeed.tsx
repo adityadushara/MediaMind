@@ -149,7 +149,7 @@ export function NewsFeed({ onBriefingCreated }: { onBriefingCreated: (briefing: 
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
               <button type="submit" className="mm-secondary">Apply filters</button>
               <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium">
-                <input type="checkbox" className="size-4 accent-[#5344dc]" checked={query.savedOnly} onChange={(event) => {
+                <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={query.savedOnly} onChange={(event) => {
                   setError("");
                   setQuery({ ...query, savedOnly: event.target.checked, page: 1 });
                 }} />
@@ -187,7 +187,7 @@ export function NewsFeed({ onBriefingCreated }: { onBriefingCreated: (briefing: 
                     <NewsArticle article={article}>
                       <button type="button" className="mm-secondary" disabled={pending !== null}
                         aria-label={`${article.saved ? "Unsave" : "Save"} ${article.title}`} onClick={() => void toggleSaved(article)}>
-                        <Bookmark aria-hidden="true" className={`size-4 ${article.saved ? "fill-current text-[#4939bd]" : ""}`} />
+                        <Bookmark aria-hidden="true" className={`size-4 ${article.saved ? "fill-current text-[var(--primary-hover)]" : ""}`} />
                         {article.saved ? "Unsave" : "Save"}
                       </button>
                     </NewsArticle>

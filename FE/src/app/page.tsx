@@ -16,8 +16,8 @@ export default function HomePage() {
 
   if (isLoading || user) {
     return (
-      <main role="status" className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#f6f7fb] p-6">
-        <Loader2 aria-hidden="true" className="size-8 text-[#5344dc] motion-safe:animate-spin" />
+      <main role="status" className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[var(--background)] p-6">
+        <Loader2 aria-hidden="true" className="size-8 text-[var(--primary)] motion-safe:animate-spin" />
         <p className="text-sm font-semibold text-stone-600">Opening MediaMind…</p>
       </main>
     );

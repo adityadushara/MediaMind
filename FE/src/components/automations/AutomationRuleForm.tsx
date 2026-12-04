@@ -74,11 +74,11 @@ export function AutomationRuleForm({
           <legend className="text-sm font-medium">Automation type</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {KINDS.map((option) => (
-              <label key={option.value} className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border border-stone-200 p-3 text-sm has-checked:border-[#ded9fa] has-checked:bg-[#f5f3ff]">
+              <label key={option.value} className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border border-stone-200 p-3 text-sm has-checked:border-[#cdd1ff] has-checked:bg-[var(--primary-soft)]">
                 <input
                   type="radio"
                   name="automation-kind"
-                  className="mt-1 size-4 accent-[#5344dc]"
+                  className="mt-1 size-4 accent-[var(--primary)]"
                   value={option.value}
                   checked={kind === option.value}
                   onChange={() => setKind(option.value)}
@@ -113,11 +113,11 @@ export function AutomationRuleForm({
               {WEEKDAYS.map((day) => (
                 <label
                   key={day.value}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 px-2.5 text-sm has-checked:border-[#ded9fa] has-checked:bg-[#f5f3ff]"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 px-2.5 text-sm has-checked:border-[#cdd1ff] has-checked:bg-[var(--primary-soft)]"
                 >
                   <input
                     type="checkbox"
-                    className="size-4 accent-[#5344dc]"
+                    className="size-4 accent-[var(--primary)]"
                     checked={weekdays.includes(day.value)}
                     onChange={() => toggleWeekday(day.value)}
                   />

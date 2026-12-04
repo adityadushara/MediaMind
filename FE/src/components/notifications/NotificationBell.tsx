@@ -110,11 +110,11 @@ export function NotificationBell() {
         aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
         aria-expanded={isOpen}
         aria-controls={isOpen ? panelId : undefined}
-        className="relative grid size-10 cursor-pointer place-items-center rounded-lg text-stone-700 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc]"
+        className="relative grid size-10 cursor-pointer place-items-center rounded-lg text-stone-700 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
       >
         <Bell aria-hidden="true" className="size-5" />
         {unread > 0 && (
-          <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-[#5344dc] px-1 text-[10px] font-bold tabular-nums text-white">
+          <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-[var(--primary)] px-1 text-[10px] font-bold tabular-nums text-white">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
@@ -133,7 +133,7 @@ export function NotificationBell() {
               type="button"
               onClick={() => void readAll()}
               disabled={unread === 0 || pending !== null}
-              className="min-h-9 rounded-lg px-2 text-[11px] font-semibold text-[#4939bd] transition-colors hover:bg-[#f5f3ff] disabled:cursor-not-allowed disabled:opacity-50"
+              className="min-h-9 rounded-lg px-2 text-[11px] font-semibold text-[var(--primary-hover)] transition-colors hover:bg-[var(--primary-soft)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               Mark all read
             </button>
@@ -142,7 +142,7 @@ export function NotificationBell() {
           {error && (
             <div className="flex flex-wrap items-center gap-2 px-3 py-2">
               <p role="alert" className="text-xs text-rose-800">{error}</p>
-              <button type="button" className="text-[11px] font-semibold text-[#4939bd] underline" onClick={() => {
+              <button type="button" className="text-[11px] font-semibold text-[var(--primary-hover)] underline" onClick={() => {
                 setError("");
                 setRetry((value) => value + 1);
               }}>Retry</button>
@@ -164,8 +164,8 @@ export function NotificationBell() {
                       type="button"
                       onClick={() => void readItem(item)}
                       disabled={pending !== null}
-                      className={`block w-full cursor-pointer rounded-lg p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#5344dc] disabled:cursor-not-allowed ${
-                        itemUnread ? "bg-[#f5f3ff] hover:bg-[#eeecff]" : "hover:bg-stone-50"
+                      className={`block w-full cursor-pointer rounded-lg p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed ${
+                        itemUnread ? "bg-[var(--primary-soft)] hover:bg-[var(--primary-soft)]" : "hover:bg-stone-50"
                       }`}
                     >
                       <span className="flex items-start justify-between gap-2">
@@ -173,7 +173,7 @@ export function NotificationBell() {
                           {itemUnread && <span className="sr-only">Unread. </span>}
                           {item.title}
                         </span>
-                        {itemUnread && <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-[#5344dc]" />}
+                        {itemUnread && <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-[var(--primary)]" />}
                       </span>
                       <span className="mt-0.5 block wrap-anywhere text-xs text-stone-700">{item.body}</span>
                       <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500">

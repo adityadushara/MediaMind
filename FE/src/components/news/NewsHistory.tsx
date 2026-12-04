@@ -80,7 +80,7 @@ export function NewsHistory({ selection, onSelection }: {
     <aside aria-label="Briefings" className="min-w-0 space-y-4">
       <section aria-labelledby="briefing-history-title" className="mm-surface p-4 sm:p-5">
         <h2 id="briefing-history-title" className="flex scroll-mt-20 items-center gap-2 text-lg font-semibold" tabIndex={-1} ref={headingRef}>
-          <FileText className="size-5 text-[#5344dc]" aria-hidden="true" /> Briefing history
+          <FileText className="size-5 text-[var(--primary)]" aria-hidden="true" /> Briefing history
         </h2>
         <p className="mt-1 text-sm text-stone-600">Open private briefings saved to your account.</p>
         {!settled ? <p role="status" className="mt-3 text-sm text-stone-600">Loading briefing history…</p> : !data ? (
@@ -94,7 +94,7 @@ export function NewsHistory({ selection, onSelection }: {
               <ul className="my-3 space-y-1">
                 {data.items.map((briefing) => (
                   <li key={briefing.id}>
-                    <button type="button" aria-pressed={briefing.id === selectedId} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-transparent p-2 text-left hover:bg-stone-50 aria-pressed:border-[#ded9fa] aria-pressed:bg-[#eeecff]" onClick={() => onSelection(briefing.id)}>
+                    <button type="button" aria-pressed={briefing.id === selectedId} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-transparent p-2 text-left hover:bg-stone-50 aria-pressed:border-[#cdd1ff] aria-pressed:bg-[var(--primary-soft)]" onClick={() => onSelection(briefing.id)}>
                       <span className="min-w-0">
                         <span className="block wrap-anywhere text-sm font-semibold">{filterLabel(briefing)}</span>
                         <span className="block text-xs text-stone-600"><NewsDate value={briefing.created_at} includeTime /></span>

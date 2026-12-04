@@ -10,6 +10,7 @@ import { ItemOrganization } from "./ItemOrganization";
 import { ApiResponseError, getLibraryItemDetail, supportsIntelligence, updateLibraryItem, verifyLibraryItem } from "@/lib/api";
 import { describeDirectLink } from "@/lib/links";
 import { isTextCapture } from "@/lib/textCapture";
+import { coverSrc } from "@/lib/cover";
 import type { ConsumptionStatus, LibraryItemDetail } from "@/types";
 
 const statuses: Record<ConsumptionStatus, string> = {
@@ -28,7 +29,7 @@ const verificationLabels: Record<string, string> = {
   unverified: "Unverified",
 };
 
-const control = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-stone-200 px-3 text-sm font-semibold text-stone-800 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc] disabled:opacity-60";
+const control = "mm-secondary disabled:opacity-60";
 
 export function LibraryItemPage({ id }: { id: string }) {
   const [item, setItem] = useState<LibraryItemDetail | null>(null);
@@ -86,7 +87,7 @@ export function LibraryItemPage({ id }: { id: string }) {
   const directUrl = item?.direct_url && /^https?:\/\//i.test(item.direct_url) ? item.direct_url : null;
 
   return (
-    <div className="flex min-h-dvh bg-[#f6f7fb] text-[#181b31]">
+    <div className="flex min-h-dvh bg-[var(--background)] text-stone-900">
       <Sidebar />
       <div className="min-w-0 flex-1">
         <Header />
@@ -95,7 +96,7 @@ export function LibraryItemPage({ id }: { id: string }) {
           {state === "loading" && (
             <div className="flex flex-wrap items-center gap-3" role="status">
               <span className="flex items-center gap-2 text-sm text-stone-600">
-                <span className="size-4 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600" aria-hidden="true" />
+                <span className="size-4 animate-spin rounded-full border-2 border-stone-300 border-t-[var(--primary)]" aria-hidden="true" />
                 Loading saved item…
               </span>
               {slow && (
@@ -119,27 +120,51 @@ export function LibraryItemPage({ id }: { id: string }) {
           )}
           {state === "ready" && item && (
             <>
-              <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 sm:p-7">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#4939bd]">
-                  {[item.content_type.replaceAll("_", " "), item.subcategory].filter(Boolean).join(" · ")}
-                </p>
-                <div>
-                  <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">{item.title}</h1>
-                  <p className="mt-1 text-sm text-stone-600">{[item.creator, item.release_year].filter(Boolean).join(" · ") || "Creator not recorded"}</p>
-                </div>
+              <section className="mm-surface overflow-hidden">
+                <div className="flex flex-col gap-5 p-5 sm:flex-row sm:gap-6 sm:p-6">
+                  <div className="mx-auto w-32 shrink-0 sm:mx-0 sm:w-40">
+                    <div className="aspect-[2/3] overflow-hidden rounded-xl border border-stone-200 bg-gradient-to-br from-stone-50 to-stone-100">
+                      {coverSrc(item.cover_image_url) ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={coverSrc(item.cover_image_url)}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="grid h-full w-full place-items-center text-2xl font-semibold text-stone-400">
+                          {item.title.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <p className="mm-eyebrow">
+                      {[item.content_type.replaceAll("_", " "), item.subcategory].filter(Boolean).join(" · ")}
+                    </p>
+                    <div>
+                      <h1 className="text-[1.7rem] font-semibold leading-tight tracking-[-0.03em] wrap-anywhere sm:text-[2rem]">{item.title}</h1>
+                      <p className="mt-1 text-[13px] text-stone-500">{[item.creator, item.release_year].filter(Boolean).join(" · ") || "Creator not recorded"}</p>
+                    </div>
                 {item.overview && (
                   <div className="max-w-prose">
                     {isTextCapture(item.content_type, item.subcategory) && <h2 className="mb-1 font-semibold">Note</h2>}
-                    <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-stone-700">{item.overview}</p>
+                    <p className="whitespace-pre-wrap wrap-anywhere text-[13.5px] leading-relaxed text-stone-600">{item.overview}</p>
                   </div>
                 )}
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="grid text-xs font-semibold text-stone-600">
-                    Consumption status
-                    <select value={item.consumption_status} disabled={saving} onChange={(event) => void save(event.target.value as ConsumptionStatus)} className={control}>
-                      {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  </label>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <label className="sr-only" htmlFor="item-status">Consumption status</label>
+                  <select
+                    id="item-status"
+                    value={item.consumption_status}
+                    disabled={saving}
+                    onChange={(event) => void save(event.target.value as ConsumptionStatus)}
+                    className="mm-field w-auto min-w-40 font-semibold"
+                  >
+                    {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
                   <Link href={`/library?edit=${encodeURIComponent(id)}`} className={control}>Edit metadata</Link>
                   {supportsIntelligence && (item.verification_status === "verified" || item.verification_status === "manual_entry") && (
                     <Link href={`/intelligence?item=${encodeURIComponent(id)}`} className={control}>Summarize saved item</Link>
@@ -150,20 +175,26 @@ export function LibraryItemPage({ id }: { id: string }) {
                     </a>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
-                  <p className="text-sm text-stone-700">{verificationLabels[item.verification_status] || "Verification status unavailable"}</p>
-                  {(item.verification_status === "needs_review" || item.verification_status === "auto_accepted") && (
-                    <button type="button" className={control} disabled={saving} onClick={() => void save()}>
-                      Confirm match
-                    </button>
-                  )}
+                    <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3">
+                      <span className="mm-chip">{verificationLabels[item.verification_status] || "Verification status unavailable"}</span>
+                      {(item.verification_status === "needs_review" || item.verification_status === "auto_accepted") && (
+                        <button type="button" className="mm-primary min-h-9 px-3 text-xs" disabled={saving} onClick={() => void save()}>
+                          Confirm match
+                        </button>
+                      )}
+                    </div>
+                    {feedback && (
+                      <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-[12px] font-medium text-rose-600" : "text-[12px] font-medium text-emerald-600"}>
+                        {feedback.text}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-sm text-rose-700" : "text-sm text-emerald-700"}>{feedback.text}</p>}
               </section>
               <ItemEvidence item={item} />
               <ItemOrganization item={item} onSaved={(organization) => setItem((current) => current && { ...current, ...organization })} />
-              <details className="rounded-xl border border-stone-200 bg-white p-5">
-                <summary className="cursor-pointer list-none font-semibold">Saved item record</summary>
+              <details className="mm-surface p-5">
+                <summary className="cursor-pointer list-none text-[13px] font-semibold text-stone-600">Saved item record</summary>
                 <dl className="mt-2 grid gap-3 text-sm sm:grid-cols-2">
                   <div><dt className="font-medium">Added</dt><dd className="text-stone-600">{formatItemDate(item.created_at)}</dd></div>
                   <div><dt className="font-medium">Last updated</dt><dd className="text-stone-600">{formatItemDate(item.updated_at)}</dd></div>

@@ -11,9 +11,6 @@ import { CaptureImports } from "./CaptureImports";
 import { createLibraryItem, supportsDocumentCapture } from "@/lib/api";
 import { textCaptureMaxBody, textCaptureMaxTitle, textCaptureSubcategory } from "@/lib/textCapture";
 
-const primary = "inline-flex min-h-11 items-center justify-center rounded-lg bg-[#5344dc] px-4 text-sm font-semibold text-white hover:bg-[#4435be] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc] disabled:opacity-60";
-const field = "w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]";
-
 export function CaptureWorkspace() {
   const router = useRouter();
   const formId = useId();
@@ -48,47 +45,72 @@ export function CaptureWorkspace() {
   }
 
   return (
-    <div className="flex min-h-dvh bg-[#f6f7fb] text-[#181b31]">
+    <div className="flex min-h-dvh bg-[var(--background)] text-stone-900">
       <Sidebar />
       <div className="min-w-0 flex-1">
         <Header />
-        <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:p-8">
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Capture</h1>
-            <p className="mt-2 max-w-xl text-sm text-stone-600">Add screenshots for identification, or save a private text note without sending it for AI processing.</p>
-          </div>
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <section aria-labelledby="capture-screenshot" className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">
-              <ScanLine aria-hidden="true" className="size-6 text-[#5344dc]" />
-              <h2 id="capture-screenshot" className="text-lg font-semibold">Screenshots</h2>
-              <p className="text-sm text-stone-600">Upload one or more images. Each original is kept and the result is reported per file.</p>
-              <button type="button" className={primary} onClick={() => { setUploadFinished(false); setUpload(true); }}>Add screenshots</button>
-              {uploadFinished && (
-                <div className="space-y-1 rounded-lg bg-[#f5f3ff] p-3 text-sm">
-                  <p role="status">Screenshot capture finished.</p>
-                  <Link href="/dashboard" className="font-semibold text-[#4939bd] underline">Check processing on the dashboard</Link>
-                </div>
-              )}
-            </section>
-            <section aria-labelledby="capture-text" className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">
-              <Text aria-hidden="true" className="size-6 text-[#5344dc]" />
-              <h2 id="capture-text" className="text-lg font-semibold">Text note</h2>
-              <form onSubmit={saveText} className="space-y-3">
-                <div className="grid gap-1">
-                  <label htmlFor={`${formId}-title`} className="text-sm font-medium">Title</label>
-                  <input id={`${formId}-title`} className={field} required maxLength={textCaptureMaxTitle} value={title} onChange={(event) => setTitle(event.target.value)} />
-                </div>
-                <div className="grid gap-1">
-                  <label htmlFor={`${formId}-note`} className="text-sm font-medium">Note</label>
-                  <textarea id={`${formId}-note`} className={field} required rows={7} maxLength={textCaptureMaxBody} value={text} onChange={(event) => setText(event.target.value)} />
-                </div>
-                {failure && <p role="alert" className="text-sm text-rose-700">{failure}</p>}
-                <button type="submit" className={primary} disabled={saving}>{saving ? "Saving…" : "Save note"}</button>
-              </form>
-            </section>
-          </div>
+        <main className="mx-auto max-w-3xl space-y-4 px-4 py-5 sm:px-6 sm:py-7">
+          <section className="mm-page-intro">
+            <div className="min-w-0">
+              <p className="mm-eyebrow">New entry</p>
+              <h1 className="mm-page-title">Capture</h1>
+              <p className="mt-2 max-w-lg text-[13.5px] leading-relaxed text-stone-600">
+                Add screenshots for identification, or keep a private note that never leaves your library.
+              </p>
+            </div>
+          </section>
+
+          <section aria-labelledby="capture-screenshot" className="mm-surface flex flex-wrap items-center justify-between gap-4 p-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
+                <ScanLine aria-hidden="true" className="size-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="capture-screenshot" className="mm-section-title">Screenshots</h2>
+                <p className="mm-caption mt-0.5 max-w-md">
+                  Upload one or more images. Every original is kept, and the result is reported per file.
+                </p>
+              </div>
+            </div>
+            <button type="button" className="mm-primary" onClick={() => { setUploadFinished(false); setUpload(true); }}>
+              Add screenshots
+            </button>
+            {uploadFinished && (
+              <div className="basis-full rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-[12.5px] text-[var(--primary-hover)]">
+                <p role="status">Screenshot capture finished.</p>
+                <Link href="/dashboard" className="font-semibold underline">Check processing on the dashboard</Link>
+              </div>
+            )}
+          </section>
+
+          <section aria-labelledby="capture-text" className="mm-surface p-5">
+            <div className="flex items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
+                <Text aria-hidden="true" className="size-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="capture-text" className="mm-section-title">Text note</h2>
+                <p className="mm-caption mt-0.5">A private note, saved as-is without AI processing.</p>
+              </div>
+            </div>
+            <form onSubmit={saveText} className="mt-4 space-y-3">
+              <div>
+                <label htmlFor={`${formId}-title`} className="mm-label">Title</label>
+                <input id={`${formId}-title`} className="mm-field" required maxLength={textCaptureMaxTitle} value={title} onChange={(event) => setTitle(event.target.value)} />
+              </div>
+              <div>
+                <label htmlFor={`${formId}-note`} className="mm-label">Note</label>
+                <textarea id={`${formId}-note`} className="mm-field" required rows={6} maxLength={textCaptureMaxBody} value={text} onChange={(event) => setText(event.target.value)} />
+              </div>
+              {failure && <p role="alert" className="text-[12.5px] font-medium text-rose-600">{failure}</p>}
+              <div className="flex justify-end">
+                <button type="submit" className="mm-primary" disabled={saving}>{saving ? "Saving…" : "Save note"}</button>
+              </div>
+            </form>
+          </section>
+
           {supportsDocumentCapture ? <CaptureImports /> : (
-            <p className="text-sm text-stone-600">Public URL and document import require the FastAPI runtime.</p>
+            <p className="text-[11.5px] text-stone-400">Public URL and document import require the FastAPI runtime.</p>
           )}
         </main>
       </div>

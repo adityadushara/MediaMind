@@ -6,7 +6,7 @@ import { updateLibraryItem } from "@/lib/api";
 import type { LibraryItem } from "@/types";
 
 type Organization = Pick<LibraryItem, "favorite" | "archived" | "tags" | "collections">;
-const field = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-[#5344dc]";
+const field = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-[var(--primary)]";
 
 export function ItemOrganization({ item, onSaved }: { item: LibraryItem; onSaved: (values: Organization) => void }) {
   const id = useId();
@@ -47,8 +47,8 @@ export function ItemOrganization({ item, onSaved }: { item: LibraryItem; onSaved
       <h2 id={`${id}-title`} className="font-semibold">Organize this item</h2>
       <form onSubmit={save} className="space-y-3">
         <div className="flex flex-wrap gap-x-5 gap-y-1">
-          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} className="size-4 accent-[#5344dc]" /> Favorite</label>
-          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} className="size-4 accent-[#5344dc]" /> Archive</label>
+          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} className="size-4 accent-[var(--primary)]" /> Favorite</label>
+          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} className="size-4 accent-[var(--primary)]" /> Archive</label>
         </div>
         <p className="text-xs text-stone-600">Archived items are hidden from the main library view. Their originals stay saved.</p>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -62,7 +62,7 @@ export function ItemOrganization({ item, onSaved }: { item: LibraryItem; onSaved
           </div>
         </div>
         <p id={`${id}-hint`} className="text-xs text-stone-600">Enter one name per line. You can use the same collection on several items.</p>
-        <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg border border-[#ded9fa] bg-[#f5f3ff] px-3 text-sm font-semibold text-[#4939bd] hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-[#5344dc] disabled:opacity-60">
+        <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center rounded-lg border border-[#cdd1ff] bg-[var(--primary-soft)] px-3 text-sm font-semibold text-[var(--primary-hover)] hover:bg-[var(--primary-soft)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:opacity-60">
           {pending ? "Saving…" : "Save organization"}
         </button>
         {result && <p role={result.error ? "alert" : "status"} className={result.error ? "text-sm text-rose-700" : "text-sm text-emerald-700"}>{result.text}</p>}
@@ -74,7 +74,7 @@ export function ItemOrganization({ item, onSaved }: { item: LibraryItem; onSaved
             {values.map((name) => {
               const query = new URLSearchParams({ [kind]: name });
               if (item.archived) query.set("archived", "true");
-              return <li key={name}><Link href={`/library?${query}`} className="inline-flex min-h-9 items-center rounded-lg bg-stone-100 px-2.5 text-sm text-[#4939bd] hover:underline focus-visible:outline-2 focus-visible:outline-[#5344dc]">{name}</Link></li>;
+              return <li key={name}><Link href={`/library?${query}`} className="inline-flex min-h-9 items-center rounded-lg bg-stone-100 px-2.5 text-sm text-[var(--primary-hover)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]">{name}</Link></li>;
             })}
           </ul>
         );

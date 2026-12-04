@@ -28,14 +28,14 @@ export function SettingsWorkspace() {
   }, [retry]);
 
   return (
-    <div className="flex min-h-dvh bg-[#f6f7fb] text-[#181b31]">
+    <div className="flex min-h-dvh bg-[var(--background)] text-[#14172a]">
       <Sidebar />
       <div className="min-w-0 flex-1">
         <Header />
         <main className="mm-workspace max-w-3xl">
           <div>
             <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-              <Settings aria-hidden="true" className="size-6 text-[#5344dc]" /> Settings
+              <Settings aria-hidden="true" className="size-6 text-[var(--primary)]" /> Settings
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-stone-600">
               Manage notifications, review your account, and clear stored data.

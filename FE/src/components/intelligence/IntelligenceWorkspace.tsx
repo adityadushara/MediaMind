@@ -21,20 +21,20 @@ function AnalysisResult({ response }: { response: IntelligenceResponse }) {
   return (
     <section aria-labelledby="analysis-result-title" className="space-y-3 rounded-xl border border-stone-200 bg-white p-5" aria-live="polite">
       <h2 id="analysis-result-title" className="flex items-center gap-2 font-semibold">
-        <BookOpen aria-hidden="true" className="size-5 text-[#5344dc]" />
+        <BookOpen aria-hidden="true" className="size-5 text-[var(--primary)]" />
         {response.status === "insufficient_evidence" ? "Not enough saved evidence" : response.method === "gemini" ? "Gemini analysis" : "Saved evidence"}
       </h2>
       {response.points.length > 0 && (
         <ol className="space-y-3">
           {response.points.map((point, index) => (
-            <li key={index} className="space-y-2 rounded-lg border border-stone-200 bg-[#f6f7fb] p-3">
+            <li key={index} className="space-y-2 rounded-lg border border-stone-200 bg-[var(--background)] p-3">
               <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed">{point.text}</p>
               <ul aria-label="Cited library items" className="flex flex-wrap gap-2">
                 {point.item_ids.map((id) => {
                   const citation = citations.get(id);
                   return citation && (
                     <li key={id}>
-                      <Link href={`/library/${encodeURIComponent(citation.item_id)}`} className="inline-flex min-h-9 items-center rounded-md border border-[#ded9fa] bg-white px-2 text-sm font-semibold text-[#4939bd] hover:underline">
+                      <Link href={`/library/${encodeURIComponent(citation.item_id)}`} className="inline-flex min-h-9 items-center rounded-md border border-[#cdd1ff] bg-white px-2 text-sm font-semibold text-[var(--primary-hover)] hover:underline">
                         {citation.title}
                       </Link>
                     </li>
@@ -105,14 +105,14 @@ export function IntelligenceWorkspace({ initialItem }: { initialItem: string | n
   }
 
   return (
-    <div className="flex min-h-dvh bg-[#f6f7fb] text-[#181b31]">
+    <div className="flex min-h-dvh bg-[var(--background)] text-[#14172a]">
       <Sidebar />
       <div className="min-w-0 flex-1">
         <Header />
         <main className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:p-8">
           <div>
             <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-              <Sparkles aria-hidden="true" className="size-6 text-[#5344dc]" /> Intelligence
+              <Sparkles aria-hidden="true" className="size-6 text-[var(--primary)]" /> Intelligence
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-stone-600">Ask about verified and manually added items, or compare what you’ve saved. Every result links back to its library evidence.</p>
           </div>
@@ -125,7 +125,7 @@ export function IntelligenceWorkspace({ initialItem }: { initialItem: string | n
                       setMode(choice);
                       setError("");
                       if (choice === "summary") setSelected((values) => values.slice(0, 1));
-                    }} className="min-h-11 rounded-lg border border-stone-200 px-3 text-sm font-semibold hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-[#5344dc] aria-pressed:bg-[#eeecff] aria-pressed:text-[#4939bd]">
+                    }} className="min-h-11 rounded-lg border border-stone-200 px-3 text-sm font-semibold hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-[var(--primary)] aria-pressed:bg-[var(--primary-soft)] aria-pressed:text-[var(--primary-hover)]">
                       {modes[choice].label}
                     </button>
                   ))}
@@ -144,13 +144,13 @@ export function IntelligenceWorkspace({ initialItem }: { initialItem: string | n
                 )}
                 <div className="space-y-1 rounded-lg bg-stone-50 p-3">
                   <label className="flex items-center gap-2 text-sm font-semibold">
-                    <input type="checkbox" checked={useGemini} onChange={(event) => setUseGemini(event.target.checked)} disabled={pending} className="size-4 accent-[#5344dc]" />
+                    <input type="checkbox" checked={useGemini} onChange={(event) => setUseGemini(event.target.checked)} disabled={pending} className="size-4 accent-[var(--primary)]" />
                     Use Gemini for this request
                   </label>
                   <p className="text-xs leading-relaxed text-stone-600">Opting in sends the question and limited saved metadata and notes to Google. Leave it off to avoid sending evidence to an AI provider.</p>
                 </div>
                 {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
-                <button type="submit" disabled={!canRun || pending} className="inline-flex min-h-11 items-center rounded-lg bg-[#5344dc] px-4 text-sm font-semibold text-white hover:bg-[#4435be] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc] disabled:opacity-60">
+                <button type="submit" disabled={!canRun || pending} className="inline-flex min-h-11 items-center rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:opacity-60">
                   {pending ? "Gathering evidence…" : modes[mode].action}
                 </button>
               </form>
@@ -162,14 +162,14 @@ export function IntelligenceWorkspace({ initialItem }: { initialItem: string | n
                   <section className="rounded-xl border border-stone-200 bg-white p-4">
                     <h2 className="mb-2 font-semibold">This session</h2>
                     {runs.map((run, index) => (
-                      <button key={index} type="button" aria-pressed={activeRun === index} onClick={() => setActiveRun(index)} className="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-stone-100 aria-pressed:bg-[#eeecff]">{run.label}</button>
+                      <button key={index} type="button" aria-pressed={activeRun === index} onClick={() => setActiveRun(index)} className="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-stone-100 aria-pressed:bg-[var(--primary-soft)]">{run.label}</button>
                     ))}
                   </section>
                 )}
               </div>
             </div>
           ) : (
-            <p className="rounded-xl border border-stone-200 bg-white p-5 text-sm text-stone-600">Intelligence requires the FastAPI runtime. The existing Ask AI tool remains available from the <Link href="/dashboard" className="font-semibold text-[#4939bd] underline">dashboard</Link>.</p>
+            <p className="rounded-xl border border-stone-200 bg-white p-5 text-sm text-stone-600">Intelligence requires the FastAPI runtime. The existing Ask AI tool remains available from the <Link href="/dashboard" className="font-semibold text-[var(--primary-hover)] underline">dashboard</Link>.</p>
           )}
         </main>
       </div>

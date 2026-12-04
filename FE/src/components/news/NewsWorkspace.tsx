@@ -14,17 +14,17 @@ export function NewsWorkspace() {
   const [historyVersion, setHistoryVersion] = useState(0);
 
   return (
-    <div className="flex min-h-dvh bg-[#f6f7fb] text-[#181b31]">
+    <div className="flex min-h-dvh bg-[var(--background)] text-[#14172a]">
       <Sidebar />
       <div className="min-w-0 flex-1">
         <Header />
         <main className="mm-workspace max-w-6xl">
           <div>
             <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-              <Newspaper aria-hidden="true" className="size-6 text-[#5344dc]" /> News
+              <Newspaper aria-hidden="true" className="size-6 text-[var(--primary)]" /> News
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-stone-600">Browse attributed headlines, save articles, and build private briefings with links to the original reporting.</p>
-            {supportsNews && <a href="#briefing-history-title" className="mt-3 inline-block text-sm font-semibold text-[#4939bd] underline lg:hidden">Jump to briefing history</a>}
+            {supportsNews && <a href="#briefing-history-title" className="mt-3 inline-block text-sm font-semibold text-[var(--primary-hover)] underline lg:hidden">Jump to briefing history</a>}
           </div>
           {supportsNews ? (
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

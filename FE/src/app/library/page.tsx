@@ -1057,10 +1057,10 @@ function LibraryWorkspace({ query }: { query: string }) {
               </button>
             </div>
             <label className="grid min-w-0 max-w-full gap-1 text-xs font-semibold text-stone-600">Filter by tag
-              <input maxLength={48} value={tag} placeholder="Exact tag" onChange={(event) => { setPage(1); setTag(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]" />
+              <input maxLength={48} value={tag} placeholder="Exact tag" onChange={(event) => { setPage(1); setTag(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[var(--primary)]" />
             </label>
             <label className="grid min-w-0 max-w-full gap-1 text-xs font-semibold text-stone-600">Filter by collection
-              <input maxLength={48} value={collection} placeholder="Exact collection" onChange={(event) => { setPage(1); setCollection(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]" />
+              <input maxLength={48} value={collection} placeholder="Exact collection" onChange={(event) => { setPage(1); setCollection(event.target.value); }} className="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm font-normal text-stone-900 focus-visible:outline-2 focus-visible:outline-[var(--primary)]" />
             </label>
           </div>
           )}

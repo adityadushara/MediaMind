@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { FileText, Globe } from "lucide-react";
 import { ApiResponseError, importDocument, importWebPage } from "@/lib/api";
 
-const control = "inline-flex min-h-11 items-center justify-center rounded-lg bg-[#5344dc] px-4 text-sm font-semibold text-white hover:bg-[#4435be] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5344dc] disabled:opacity-60";
-const field = "w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900 focus-visible:outline-2 focus-visible:outline-[#5344dc]";
+const control = "inline-flex min-h-11 items-center justify-center rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:opacity-60";
+const field = "w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900 focus-visible:outline-2 focus-visible:outline-[var(--primary)]";
 
 export function CaptureImports() {
   const router = useRouter();
@@ -33,7 +33,7 @@ export function CaptureImports() {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <section aria-labelledby={`${id}-url-title`} className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">
-        <Globe aria-hidden="true" className="size-6 text-[#5344dc]" />
+        <Globe aria-hidden="true" className="size-6 text-[var(--primary)]" />
         <h2 id={`${id}-url-title`} className="text-lg font-semibold">Public webpage</h2>
         <p className="text-sm text-stone-600">Save a public HTML or plain-text page. Pages that need sign-in or scripts aren’t supported.</p>
         <form onSubmit={(event) => void submit(event, "url")} className="space-y-3">
@@ -44,7 +44,7 @@ export function CaptureImports() {
         </form>
       </section>
       <section aria-labelledby={`${id}-file-title`} className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">
-        <FileText aria-hidden="true" className="size-6 text-[#5344dc]" />
+        <FileText aria-hidden="true" className="size-6 text-[var(--primary)]" />
         <h2 id={`${id}-file-title`} className="text-lg font-semibold">Document</h2>
         <p className="text-sm text-stone-600">Save an original PDF or UTF-8 text file up to 5 MiB. PDFs are kept as downloads; their contents aren’t extracted.</p>
         <form onSubmit={(event) => void submit(event, "file")} className="space-y-3">

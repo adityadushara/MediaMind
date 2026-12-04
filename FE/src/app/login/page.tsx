@@ -216,7 +216,7 @@ function LoginForm() {
                       placeholder="Jane Doe"
                       required
                       disabled={isSubmitting}
-                      className="h-12 w-full pl-10 pr-3.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:shadow-[0_0_0_3px_rgba(217,119,6,0.15)] transition-[border-color,box-shadow] disabled:opacity-60"
+                      className="h-12 w-full pl-10 pr-3.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:shadow-[0_0_0_3px_rgba(83,68,220,0.14)] transition-[border-color,box-shadow] disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -238,7 +238,7 @@ function LoginForm() {
                     placeholder="name@example.com"
                     required
                     disabled={isSubmitting}
-                    className="h-12 w-full pl-10 pr-3.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:shadow-[0_0_0_3px_rgba(217,119,6,0.15)] transition-[border-color,box-shadow] disabled:opacity-60"
+                    className="h-12 w-full pl-10 pr-3.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:shadow-[0_0_0_3px_rgba(83,68,220,0.14)] transition-[border-color,box-shadow] disabled:opacity-60"
                   />
                 </div>
               </div>
@@ -265,7 +265,7 @@ function LoginForm() {
                     placeholder="••••••••"
                     required
                     disabled={isSubmitting}
-                    className="h-12 w-full pl-10 pr-10 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:shadow-[0_0_0_3px_rgba(217,119,6,0.15)] transition-[border-color,box-shadow] disabled:opacity-60"
+                    className="h-12 w-full pl-10 pr-10 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-600 focus:shadow-[0_0_0_3px_rgba(83,68,220,0.14)] transition-[border-color,box-shadow] disabled:opacity-60"
                   />
                   <button
                     type="button"

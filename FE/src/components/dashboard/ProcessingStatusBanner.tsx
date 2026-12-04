@@ -67,9 +67,9 @@ export function ProcessingStatusBanner({
   return (
     <section aria-label="Screenshot processing" className="space-y-2.5">
       {activeJobs.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[#ded9fa] bg-[#f5f3ff] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[#cdd1ff] bg-[var(--primary-soft)] px-4 py-3">
           <div role="status" className="flex items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#eeecff] text-[#5344dc]">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
               <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" />
             </span>
             <div>
@@ -87,7 +87,7 @@ export function ProcessingStatusBanner({
           </div>
           <Link
             href="/library"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-[#4939bd] hover:bg-[#eeecff] focus-visible:outline-2 focus-visible:outline-[#5344dc]"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-[var(--primary-hover)] hover:bg-[var(--primary-soft)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
           >
             View status
             <ArrowRight aria-hidden="true" className="size-3.5" />
