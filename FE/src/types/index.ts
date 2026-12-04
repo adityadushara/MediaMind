@@ -199,6 +199,12 @@ export interface UserProfile {
   display_name: string;
 }
 
+export interface ItemReview {
+  rating: number | null;
+  review: string;
+  updated_at: string | null;
+}
+
 export interface AccountProfile {
   id: string;
   email: string | null;

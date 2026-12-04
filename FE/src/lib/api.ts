@@ -11,6 +11,7 @@ import {
   SourceAssetDetail,
   UserProfile,
   AccountProfile,
+  ItemReview,
   ReviewCounts,
   CandidateListResponse,
   IdentificationCandidate,
@@ -319,6 +320,20 @@ export async function getUserProfile(): Promise<UserProfile> {
   return fetchJson<UserProfile>("/api/v1/auth/me");
 }
 
+export async function getItemReview(itemId: string): Promise<ItemReview> {
+  return fetchJson<ItemReview>(`/api/v1/library/${itemId}/review`);
+}
+
+export async function saveItemReview(
+  itemId: string,
+  payload: { rating: number | null; review: string }
+): Promise<ItemReview> {
+  return fetchJson<ItemReview>(`/api/v1/library/${itemId}/review`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getAccountProfile(): Promise<AccountProfile> {
   return fetchJson<AccountProfile>("/api/v1/profile");
 }
@@ -340,6 +355,7 @@ export async function getLibraryItems(params?: {
   tag?: string;
   collection?: string;
   search?: string;
+  exclude_completed?: boolean;
   sort_by?: string;
   sort_order?: "asc" | "desc";
   order?: "asc" | "desc";
@@ -356,6 +372,7 @@ export async function getLibraryItems(params?: {
   if (params?.tag) searchParams.set("tag", params.tag);
   if (params?.collection) searchParams.set("collection", params.collection);
   if (params?.search) searchParams.set("search", params.search);
+  if (params?.exclude_completed) searchParams.set("exclude_status", "completed");
   if (params?.sort_by) searchParams.set("sort_by", params.sort_by);
   const order = params?.sort_order || params?.order;
   if (order) {

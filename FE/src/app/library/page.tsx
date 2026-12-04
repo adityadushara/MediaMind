@@ -79,7 +79,6 @@ const STATUS_FILTER_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Statuses" },
   { value: "want_to_consume", label: "Want to Study/Watch", icon: <Bookmark className="h-3.5 w-3.5 text-orange-600" /> },
   { value: "consuming", label: "Reading/Watching", icon: <Clock className="h-3.5 w-3.5 text-blue-600" /> },
-  { value: "completed", label: "Completed", icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> },
   { value: "on_hold", label: "On Hold", icon: <PauseCircle className="h-3.5 w-3.5 text-amber-600" /> },
   { value: "dropped", label: "Dropped", icon: <XCircle className="h-3.5 w-3.5 text-stone-400" /> },
 ];
@@ -99,6 +98,14 @@ const CARD_STATUS_OPTIONS: SelectOption[] = [
   { value: "on_hold", label: "On Hold" },
   { value: "dropped", label: "Dropped" },
 ];
+
+const CARD_STATUS_LABELS: Record<string, string> = {
+  want_to_consume: "Up next",
+  consuming: "In progress",
+  on_hold: "On hold",
+  dropped: "Dropped",
+  completed: "Completed",
+};
 
 const CONTENT_TYPE_SELECT_OPTIONS: SelectOption[] = [
   { value: "book", label: "📚 Book" },
@@ -361,6 +368,7 @@ function LibraryWorkspace({ query }: { query: string }) {
       content_type: selectedType !== "all" ? selectedType : undefined,
       subcategory: selectedSubcategory !== "all" ? selectedSubcategory : undefined,
       consumption_status: selectedStatus !== "all" ? selectedStatus : undefined,
+      exclude_completed: true,
       verification_status: selectedVerification !== "all" ? selectedVerification : undefined,
       search: searchTerm || undefined,
       sort_by: sortBy,
@@ -595,27 +603,13 @@ function LibraryWorkspace({ query }: { query: string }) {
     }
   };
 
-  const handleStatusChange = async (itemId: string, newStatusVal: ConsumptionStatus) => {
+  const handleComplete = async (itemId: string) => {
     try {
-      await updateLibraryItem(itemId, { consumption_status: newStatusVal });
+      await updateLibraryItem(itemId, { consumption_status: "completed" });
+      showToast("Moved to Completed.", "success");
       reloadItems();
-      if (selectedItemDetail?.id === itemId) {
-        setSelectedItemDetail((prev) => (prev ? { ...prev, consumption_status: newStatusVal } : null));
-      }
     } catch {
-      showToast("Couldn’t update the status. Try again.", "error");
-    }
-  };
-
-  const handleRatingChange = async (itemId: string, rating: number) => {
-    try {
-      await updateLibraryItem(itemId, { user_rating: rating });
-      reloadItems();
-      if (selectedItemDetail?.id === itemId) {
-        setSelectedItemDetail((prev) => (prev ? { ...prev, user_rating: rating } : null));
-      }
-    } catch {
-      showToast("Couldn’t save the rating. Try again.", "error");
+      showToast("Couldn’t mark this item completed. Try again.", "error");
     }
   };
 
@@ -1218,15 +1212,6 @@ function LibraryWorkspace({ query }: { query: string }) {
                         {item.release_year ? ` · ${item.release_year}` : ""}
                       </p>
 
-                      <div className="mt-2.5">
-                        <CustomSelect
-                          value={item.consumption_status}
-                          onChange={(val) => handleStatusChange(item.id, val as ConsumptionStatus)}
-                          options={CARD_STATUS_OPTIONS}
-                          size="xs"
-                        />
-                      </div>
-
                       {item.overview && (
                         <p className="mt-2 line-clamp-2 text-[12px] leading-relaxed text-stone-500">
                           {item.overview}
@@ -1235,22 +1220,9 @@ function LibraryWorkspace({ query }: { query: string }) {
                     </div>
 
                     <div className="mt-2 flex items-center justify-between gap-2 border-t border-stone-100 px-1 pt-2">
-                      <div className="flex items-center gap-0.5" aria-label={`Rating: ${item.user_rating ?? 0} of 10`}>
-                        {[1, 2, 3, 4, 5].map((starVal) => {
-                            const currentStars = item.user_rating ? Math.round(item.user_rating / 2) : 0;
-                            const isFilled = starVal <= currentStars;
-                            return (
-                              <button
-                                key={starVal}
-                                onClick={() => handleRatingChange(item.id, starVal * 2)}
-                                className="p-0.5 transition-transform hover:scale-110"
-                                title={`Rate ${starVal * 2}/10`}
-                              >
-                                <Star className={`size-3.5 ${isFilled ? "fill-amber-400 text-amber-400" : "text-stone-300 hover:text-amber-400"}`} />
-                              </button>
-                            );
-                          })}
-                      </div>
+                      <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10.5px] font-semibold text-stone-500">
+                        {CARD_STATUS_LABELS[item.consumption_status] ?? "Up next"}
+                      </span>
 
                       <div className="flex items-center gap-0.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
                         {item.direct_url && (
@@ -1265,6 +1237,15 @@ function LibraryWorkspace({ query }: { query: string }) {
                             <ExternalLink className="size-3.5" />
                           </a>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => void handleComplete(item.id)}
+                          title="Mark completed"
+                          aria-label={`Mark ${item.title} completed`}
+                          className="grid size-7 place-items-center rounded-md text-stone-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"
+                        >
+                          <CheckCircle2 className="size-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(item)}
@@ -1372,14 +1353,15 @@ function LibraryWorkspace({ query }: { query: string }) {
                         </a>
                       )}
 
-                      <CustomSelect
-                        value={item.consumption_status}
-                        onChange={(val) =>
-                          handleStatusChange(item.id, val as ConsumptionStatus)
-                        }
-                        options={CARD_STATUS_OPTIONS}
-                        size="xs"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleComplete(item.id)}
+                        title="Mark completed"
+                        aria-label={`Mark ${item.title} completed`}
+                        className="grid size-8 place-items-center rounded-lg text-stone-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"
+                      >
+                        <CheckCircle2 className="size-4" />
+                      </button>
 
                       <button
                         type="button"

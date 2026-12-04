@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Library,
+  CheckCircle2,
   Image as ImageIcon,
   ScanLine,
   Sparkles,
@@ -107,6 +108,7 @@ export function Sidebar({
   const primaryNav: NavItem[] = [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { label: "My Library", href: "/library", icon: Library },
+    { label: "Completed", href: "/completed", icon: CheckCircle2 },
     { label: "Capture", href: "/capture", icon: ScanLine },
     ...(supportsIntelligence ? [{ label: "Intelligence", href: "/intelligence", icon: Sparkles }] : []),
     ...(supportsNews ? [{ label: "News", href: "/news", icon: Newspaper }] : []),

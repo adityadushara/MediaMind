@@ -19,6 +19,12 @@ export async function GET(req: NextRequest) {
   const contentType = searchParams.get("content_type");
   const subcategory = searchParams.get("subcategory");
   const consumptionStatus = searchParams.get("consumption_status");
+  // Completed items live on their own tab, so the library can ask to hide them.
+  const CONSUMPTION_STATES = new Set(["want_to_consume", "consuming", "completed", "on_hold", "dropped"]);
+  const excludedStatuses = (searchParams.get("exclude_status") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => CONSUMPTION_STATES.has(value));
   const verificationStatus = searchParams.get("verification_status");
   const search = searchParams.get("search")?.trim();
   const rawLimit = searchParams.get("limit") ?? "20";
@@ -71,6 +77,9 @@ export async function GET(req: NextRequest) {
     if (contentType) matches = matches.eq("content_type", contentType);
     if (subcategory) matches = matches.eq("subcategory", subcategory);
     if (consumptionStatus) matches = matches.eq("consumption_status", consumptionStatus);
+    if (excludedStatuses.length > 0) {
+      matches = matches.not("consumption_status", "in", `(${excludedStatuses.join(",")})`);
+    }
     if (verificationStatus) matches = matches.eq("verification_status", verificationStatus);
     if (search) {
       const literal = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
