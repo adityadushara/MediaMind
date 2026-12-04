@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+
 import Link from "next/link";
 import { ImageOff, ZoomIn } from "lucide-react";
 import { ImageViewerModal } from "@/components/ui/ImageViewerModal";
-import { resolveMediaUrl } from "@/lib/api";
+import { useMediaSrc } from "@/lib/useMediaSrc";
 import { canPreviewSource } from "@/lib/sourceMedia";
 import type { LibraryItemDetail, LinkedSourceAsset } from "@/types";
 import { OriginalDownload } from "./OriginalDownload";
@@ -19,13 +19,14 @@ export function formatItemDate(value: string): string {
 
 function OriginalPreview({ source, eager, onInspect }: { source: LinkedSourceAsset; eager: boolean; onInspect: () => void }) {
   const [failed, setFailed] = useState(false);
-  const url = resolveMediaUrl(source.signed_url);
+  const url = useMediaSrc(source.signed_url);
   if (!url || failed) {
     return <p className="flex items-center gap-2 rounded-lg bg-stone-100 p-3 text-sm text-stone-600"><ImageOff aria-hidden="true" className="size-4" /> Preview unavailable. The saved record is still linked.</p>;
   }
   return (
     <button type="button" onClick={onInspect} className="group relative block w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]" aria-label={`Inspect original ${source.file_name}`}>
-      <Image unoptimized src={url} width={source.image_width || 1280} height={source.image_height || 720} alt={source.file_name} loading={eager ? "eager" : "lazy"} referrerPolicy="no-referrer" onError={() => setFailed(true)} className="mx-auto h-auto max-h-64 w-full object-contain" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} width={source.image_width || 1280} height={source.image_height || 720} alt={source.file_name} loading={eager ? "eager" : "lazy"} referrerPolicy="no-referrer" onError={() => setFailed(true)} className="mx-auto h-auto max-h-64 w-full object-contain" />
       <span className="absolute right-2 bottom-2 grid size-9 place-items-center rounded-lg border border-stone-200 bg-white text-stone-800 shadow-sm"><ZoomIn aria-hidden="true" className="size-4" /></span>
     </button>
   );

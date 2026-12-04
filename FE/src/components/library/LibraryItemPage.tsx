@@ -122,7 +122,7 @@ export function LibraryItemPage({ id }: { id: string }) {
             <>
               <section className="mm-surface overflow-hidden">
                 <div className="flex flex-col gap-5 p-5 sm:flex-row sm:gap-6 sm:p-6">
-                  <div className="mx-auto w-32 shrink-0 sm:mx-0 sm:w-40">
+                  <div className="mx-auto w-36 shrink-0 sm:mx-0 sm:w-44">
                     <div className="aspect-[2/3] overflow-hidden rounded-xl border border-stone-200 bg-gradient-to-br from-stone-50 to-stone-100">
                       {coverSrc(item.cover_image_url) ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
@@ -161,7 +161,7 @@ export function LibraryItemPage({ id }: { id: string }) {
                     value={item.consumption_status}
                     disabled={saving}
                     onChange={(event) => void save(event.target.value as ConsumptionStatus)}
-                    className="mm-field w-auto min-w-40 font-semibold"
+                    className="mm-field w-[13.5rem] font-semibold"
                   >
                     {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
